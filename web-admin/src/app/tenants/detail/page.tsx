@@ -3,8 +3,9 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, Download, Trash2, Upload } from 'lucide-react';
+import { ArrowLeft, Download, Edit, Trash2, Upload } from 'lucide-react';
 import { AppShell } from '@/components/AppShell';
+import { Modal } from '@/components/Modal';
 import { StatusBadge } from '@/components/StatusBadge';
 import { apiRequest, downloadAuthorizedFile, formatCurrency } from '@/services/api';
 import type { MonthlyBill, Payment, Tenancy, Tenant, TenantDocument } from '@/types';
@@ -24,6 +25,17 @@ function TenantDetailContent() {
   const [docType, setDocType] = useState('aadhaar_front');
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState('');
+
+  const [editOpen, setEditOpen] = useState(false);
+  const [fullName, setFullName] = useState('');
+  const [mobile, setMobile] = useState('');
+  const [altMobile, setAltMobile] = useState('');
+  const [email, setEmail] = useState('');
+  const [address, setAddress] = useState('');
+  const [aadhaar, setAadhaar] = useState('');
+  const [emergencyName, setEmergencyName] = useState('');
+  const [emergencyMobile, setEmergencyMobile] = useState('');
+  const [remarks, setRemarks] = useState('');
 
   async function load() {
     if (!tenantId) {
@@ -45,6 +57,49 @@ function TenantDetailContent() {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tenantId]);
+
+  function openEditModal() {
+    if (!tenant) return;
+    setFullName(tenant.full_name);
+    setMobile(tenant.mobile);
+    setAltMobile(tenant.alternate_mobile || '');
+    setEmail(tenant.email || '');
+    setAddress(tenant.permanent_address || '');
+    setAadhaar('');
+    setEmergencyName(tenant.emergency_contact_name || '');
+    setEmergencyMobile(tenant.emergency_contact_mobile || '');
+    setRemarks(tenant.remarks || '');
+    setEditOpen(true);
+  }
+
+  async function handleSaveEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!tenant) return;
+    setError('');
+    try {
+      const payload: Record<string, unknown> = {
+        full_name: fullName,
+        mobile,
+        alternate_mobile: altMobile || null,
+        email: email || null,
+        permanent_address: address || null,
+        emergency_contact_name: emergencyName || null,
+        emergency_contact_mobile: emergencyMobile || null,
+        remarks: remarks || null,
+      };
+      if (aadhaar.trim()) {
+        payload.aadhaar_number = aadhaar.trim();
+      }
+      await apiRequest(`/tenants/${tenant.id}`, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      });
+      setEditOpen(false);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update tenant');
+    }
+  }
 
   async function handleUpload(e: React.FormEvent) {
     e.preventDefault();
@@ -73,9 +128,20 @@ function TenantDetailContent() {
 
   return (
     <div className="space-y-6">
-      <Link href="/tenants" className="inline-flex items-center gap-1.5 text-sm font-medium text-indigo-600 hover:underline">
-        <ArrowLeft className="w-4 h-4" /> Back to Tenants
-      </Link>
+      <div className="flex items-center justify-between">
+        <Link href="/tenants" className="inline-flex items-center gap-1.5 text-sm font-medium text-indigo-600 hover:underline">
+          <ArrowLeft className="w-4 h-4" /> Back to Tenants
+        </Link>
+        {tenant && (
+          <button
+            type="button"
+            onClick={openEditModal}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700"
+          >
+            <Edit className="w-4 h-4" /> Edit Tenant
+          </button>
+        )}
+      </div>
 
       {error && (
         <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm">
@@ -91,10 +157,16 @@ function TenantDetailContent() {
             <div>
               <h2 className="text-2xl font-bold text-slate-900">{tenant.full_name}</h2>
               <p className="text-sm text-slate-600 mt-1">Mobile: {tenant.mobile}</p>
+              {tenant.alternate_mobile && <p className="text-sm text-slate-600">Alt Mobile: {tenant.alternate_mobile}</p>}
               {tenant.email && <p className="text-sm text-slate-600">Email: {tenant.email}</p>}
               <p className="text-sm text-slate-600">Aadhaar: {tenant.masked_aadhaar || 'Not provided'}</p>
               {tenant.permanent_address && (
                 <p className="text-xs text-slate-500 mt-2">{tenant.permanent_address}</p>
+              )}
+              {(tenant.emergency_contact_name || tenant.emergency_contact_mobile) && (
+                <p className="text-xs text-slate-500 mt-1">
+                  Emergency: {tenant.emergency_contact_name || '-'} ({tenant.emergency_contact_mobile || '-'})
+                </p>
               )}
             </div>
             <div>
@@ -240,6 +312,57 @@ function TenantDetailContent() {
           </div>
         </>
       )}
+
+      <Modal open={editOpen} onClose={() => setEditOpen(false)} title={`Edit Tenant – ${tenant?.full_name || ''}`} maxWidth="max-w-xl">
+        <form onSubmit={handleSaveEdit} className="space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Full Name *</label>
+              <input type="text" required value={fullName} onChange={(e) => setFullName(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Mobile Number *</label>
+              <input type="text" required value={mobile} onChange={(e) => setMobile(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Alternate Mobile</label>
+              <input type="text" value={altMobile} onChange={(e) => setAltMobile(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Email</label>
+              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">12-Digit Aadhaar (leave blank to keep existing)</label>
+            <input type="text" pattern="\d{12}" maxLength={12} placeholder={tenant?.masked_aadhaar || '123456789012'} value={aadhaar} onChange={(e) => setAadhaar(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">Permanent Address</label>
+            <textarea rows={2} value={address} onChange={(e) => setAddress(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Emergency Contact Name</label>
+              <input type="text" value={emergencyName} onChange={(e) => setEmergencyName(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Emergency Contact Mobile</label>
+              <input type="text" value={emergencyMobile} onChange={(e) => setEmergencyMobile(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">Remarks</label>
+            <input type="text" value={remarks} onChange={(e) => setRemarks(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setEditOpen(false)} className="px-4 py-2 rounded-xl border text-sm">Cancel</button>
+            <button type="submit" className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-semibold">Update Tenant</button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

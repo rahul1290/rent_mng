@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Eye, Plus, Search, ShieldCheck } from 'lucide-react';
+import { Edit, Eye, Plus, Search, ShieldCheck } from 'lucide-react';
 import { AppShell } from '@/components/AppShell';
 import { Modal } from '@/components/Modal';
 import { apiRequest, formatCurrency } from '@/services/api';
@@ -14,6 +14,7 @@ export default function TenantsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<Tenant | null>(null);
 
   const [fullName, setFullName] = useState('');
   const [mobile, setMobile] = useState('');
@@ -43,37 +44,67 @@ export default function TenantsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function handleCreate(e: React.FormEvent) {
+  function openCreate() {
+    setEditing(null);
+    setFullName('');
+    setMobile('');
+    setAltMobile('');
+    setEmail('');
+    setAddress('');
+    setAadhaar('');
+    setEmergencyName('');
+    setEmergencyMobile('');
+    setRemarks('');
+    setModalOpen(true);
+  }
+
+  function openEdit(t: Tenant) {
+    setEditing(t);
+    setFullName(t.full_name);
+    setMobile(t.mobile);
+    setAltMobile(t.alternate_mobile || '');
+    setEmail(t.email || '');
+    setAddress(t.permanent_address || '');
+    setAadhaar('');
+    setEmergencyName(t.emergency_contact_name || '');
+    setEmergencyMobile(t.emergency_contact_mobile || '');
+    setRemarks(t.remarks || '');
+    setModalOpen(true);
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError('');
     try {
-      await apiRequest('/tenants', {
-        method: 'POST',
-        body: JSON.stringify({
-          full_name: fullName,
-          mobile,
-          alternate_mobile: altMobile || null,
-          email: email || null,
-          permanent_address: address || null,
-          aadhaar_number: aadhaar || null,
-          emergency_contact_name: emergencyName || null,
-          emergency_contact_mobile: emergencyMobile || null,
-          remarks: remarks || null,
-        }),
-      });
+      const payload: Record<string, unknown> = {
+        full_name: fullName,
+        mobile,
+        alternate_mobile: altMobile || null,
+        email: email || null,
+        permanent_address: address || null,
+        emergency_contact_name: emergencyName || null,
+        emergency_contact_mobile: emergencyMobile || null,
+        remarks: remarks || null,
+      };
+      if (aadhaar.trim()) {
+        payload.aadhaar_number = aadhaar.trim();
+      }
+
+      if (editing) {
+        await apiRequest(`/tenants/${editing.id}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
+      } else {
+        await apiRequest('/tenants', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+      }
       setModalOpen(false);
-      setFullName('');
-      setMobile('');
-      setAltMobile('');
-      setEmail('');
-      setAddress('');
-      setAadhaar('');
-      setEmergencyName('');
-      setEmergencyMobile('');
-      setRemarks('');
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to register tenant');
+      setError(err instanceof Error ? err.message : 'Failed to save tenant');
     }
   }
 
@@ -89,7 +120,7 @@ export default function TenantsPage() {
           </div>
           <button
             type="button"
-            onClick={() => setModalOpen(true)}
+            onClick={openCreate}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700"
           >
             <Plus className="w-4 h-4" /> Register Tenant
@@ -176,7 +207,14 @@ export default function TenantsPage() {
                       <td className="px-6 py-3.5 text-right font-semibold text-indigo-600">
                         {formatCurrency(t.advance_balance)}
                       </td>
-                      <td className="px-6 py-3.5 text-right">
+                      <td className="px-6 py-3.5 text-right space-x-2 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => openEdit(t)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200"
+                        >
+                          <Edit className="w-3.5 h-3.5" /> Edit
+                        </button>
                         <Link
                           href={`/tenants/detail?id=${t.id}`}
                           className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 text-xs font-semibold hover:bg-indigo-100"
@@ -193,8 +231,13 @@ export default function TenantsPage() {
         </div>
       </div>
 
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Register New Tenant" maxWidth="max-w-xl">
-        <form onSubmit={handleCreate} className="space-y-4">
+      <Modal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={editing ? `Edit Tenant – ${editing.full_name}` : 'Register New Tenant'}
+        maxWidth="max-w-xl"
+      >
+        <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">Full Name *</label>
@@ -239,13 +282,13 @@ export default function TenantsPage() {
           </div>
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">
-              12-Digit Aadhaar Number (encrypted &amp; masked in UI)
+              12-Digit Aadhaar Number {editing ? '(leave blank to keep existing)' : '(encrypted & masked in UI)'}
             </label>
             <input
               type="text"
               pattern="\d{12}"
               maxLength={12}
-              placeholder="123456789012"
+              placeholder={editing?.masked_aadhaar || '123456789012'}
               value={aadhaar}
               onChange={(e) => setAadhaar(e.target.value)}
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
@@ -301,7 +344,7 @@ export default function TenantsPage() {
               type="submit"
               className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700"
             >
-              Register Tenant
+              {editing ? 'Update Tenant' : 'Register Tenant'}
             </button>
           </div>
         </form>

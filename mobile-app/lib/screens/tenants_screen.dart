@@ -87,12 +87,24 @@ class _TenantsScreenState extends ConsumerState<TenantsScreen> {
                                 subtitle: Text(
                                   '${t['mobile']} • ${room != null ? 'Room ${room['room_number']}' : 'Moved out / Unassigned'}',
                                 ),
-                                trailing: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Text('Due ${Formatters.currency(t['pending_dues'])}', style: const TextStyle(color: AppTheme.pendingRed, fontSize: 12, fontWeight: FontWeight.bold)),
-                                    Text('Adv ${Formatters.currency(t['advance_balance'])}', style: const TextStyle(color: AppTheme.primaryIndigo, fontSize: 11)),
+                                    Column(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      crossAxisAlignment: CrossAxisAlignment.end,
+                                      children: [
+                                        Text('Due ${Formatters.currency(t['pending_dues'])}', style: const TextStyle(color: AppTheme.pendingRed, fontSize: 12, fontWeight: FontWeight.bold)),
+                                        Text('Adv ${Formatters.currency(t['advance_balance'])}', style: const TextStyle(color: AppTheme.primaryIndigo, fontSize: 11)),
+                                      ],
+                                    ),
+                                    IconButton(
+                                      icon: const Icon(Icons.edit_outlined, size: 20),
+                                      onPressed: () => Navigator.push(
+                                        context,
+                                        MaterialPageRoute(builder: (_) => AddTenantScreen(tenant: t)),
+                                      ).then((_) => _load()),
+                                    ),
                                   ],
                                 ),
                               ),
@@ -108,7 +120,9 @@ class _TenantsScreenState extends ConsumerState<TenantsScreen> {
 }
 
 class AddTenantScreen extends ConsumerStatefulWidget {
-  const AddTenantScreen({super.key});
+  final Map<String, dynamic>? tenant;
+
+  const AddTenantScreen({super.key, this.tenant});
 
   @override
   ConsumerState<AddTenantScreen> createState() => _AddTenantScreenState();
@@ -116,12 +130,47 @@ class AddTenantScreen extends ConsumerStatefulWidget {
 
 class _AddTenantScreenState extends ConsumerState<AddTenantScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _name = TextEditingController();
-  final _mobile = TextEditingController();
+  late final TextEditingController _name;
+  late final TextEditingController _mobile;
+  late final TextEditingController _altMobile;
+  late final TextEditingController _email;
   final _aadhaar = TextEditingController();
-  final _address = TextEditingController();
+  late final TextEditingController _address;
+  late final TextEditingController _emergencyName;
+  late final TextEditingController _emergencyMobile;
+  late final TextEditingController _remarks;
   bool _saving = false;
   String? _error;
+
+  bool get _isEditing => widget.tenant != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final t = widget.tenant;
+    _name = TextEditingController(text: t?['full_name']?.toString() ?? '');
+    _mobile = TextEditingController(text: t?['mobile']?.toString() ?? '');
+    _altMobile = TextEditingController(text: t?['alternate_mobile']?.toString() ?? '');
+    _email = TextEditingController(text: t?['email']?.toString() ?? '');
+    _address = TextEditingController(text: t?['permanent_address']?.toString() ?? '');
+    _emergencyName = TextEditingController(text: t?['emergency_contact_name']?.toString() ?? '');
+    _emergencyMobile = TextEditingController(text: t?['emergency_contact_mobile']?.toString() ?? '');
+    _remarks = TextEditingController(text: t?['remarks']?.toString() ?? '');
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _mobile.dispose();
+    _altMobile.dispose();
+    _email.dispose();
+    _aadhaar.dispose();
+    _address.dispose();
+    _emergencyName.dispose();
+    _emergencyMobile.dispose();
+    _remarks.dispose();
+    super.dispose();
+  }
 
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
@@ -130,12 +179,25 @@ class _AddTenantScreenState extends ConsumerState<AddTenantScreen> {
       _error = null;
     });
     try {
-      await ref.read(apiClientProvider).post('/tenants', data: {
+      final payload = <String, dynamic>{
         'full_name': _name.text.trim(),
         'mobile': _mobile.text.trim(),
-        'aadhaar_number': _aadhaar.text.trim().isEmpty ? null : _aadhaar.text.trim(),
+        'alternate_mobile': _altMobile.text.trim().isEmpty ? null : _altMobile.text.trim(),
+        'email': _email.text.trim().isEmpty ? null : _email.text.trim(),
         'permanent_address': _address.text.trim().isEmpty ? null : _address.text.trim(),
-      });
+        'emergency_contact_name': _emergencyName.text.trim().isEmpty ? null : _emergencyName.text.trim(),
+        'emergency_contact_mobile': _emergencyMobile.text.trim().isEmpty ? null : _emergencyMobile.text.trim(),
+        'remarks': _remarks.text.trim().isEmpty ? null : _remarks.text.trim(),
+      };
+      if (_aadhaar.text.trim().isNotEmpty) {
+        payload['aadhaar_number'] = _aadhaar.text.trim();
+      }
+
+      if (_isEditing) {
+        await ref.read(apiClientProvider).put('/tenants/${widget.tenant!['id']}', data: payload);
+      } else {
+        await ref.read(apiClientProvider).post('/tenants', data: payload);
+      }
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
@@ -147,13 +209,17 @@ class _AddTenantScreenState extends ConsumerState<AddTenantScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Register Tenant')),
+      appBar: AppBar(title: Text(_isEditing ? 'Edit Tenant' : 'Register Tenant')),
       body: Form(
         key: _formKey,
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            if (_error != null) Text(_error!, style: const TextStyle(color: AppTheme.pendingRed)),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text(_error!, style: const TextStyle(color: AppTheme.pendingRed)),
+              ),
             TextFormField(
               controller: _name,
               decoration: const InputDecoration(labelText: 'Full Name *'),
@@ -168,18 +234,51 @@ class _AddTenantScreenState extends ConsumerState<AddTenantScreen> {
             ),
             const SizedBox(height: 12),
             TextFormField(
+              controller: _altMobile,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(labelText: 'Alternate Mobile'),
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _email,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(labelText: 'Email'),
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
               controller: _aadhaar,
               keyboardType: TextInputType.number,
               maxLength: 12,
-              decoration: const InputDecoration(labelText: 'Aadhaar Number (12 digits, masked in UI)'),
+              decoration: InputDecoration(
+                labelText: _isEditing
+                    ? 'Aadhaar Number (leave blank to keep existing)'
+                    : 'Aadhaar Number (12 digits, masked in UI)',
+                hintText: widget.tenant?['masked_aadhaar']?.toString(),
+              ),
+              validator: (v) {
+                if (v != null && v.trim().isNotEmpty && !RegExp(r'^\d{12}$').hasMatch(v.trim())) {
+                  return 'Enter 12 digits';
+                }
+                return null;
+              },
             ),
             const SizedBox(height: 12),
             TextFormField(controller: _address, maxLines: 2, decoration: const InputDecoration(labelText: 'Permanent Address')),
+            const SizedBox(height: 12),
+            TextFormField(controller: _emergencyName, decoration: const InputDecoration(labelText: 'Emergency Contact Name')),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _emergencyMobile,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(labelText: 'Emergency Contact Mobile'),
+            ),
+            const SizedBox(height: 12),
+            TextFormField(controller: _remarks, decoration: const InputDecoration(labelText: 'Remarks')),
             const SizedBox(height: 20),
             FilledButton(
               onPressed: _saving ? null : _save,
               style: FilledButton.styleFrom(backgroundColor: AppTheme.primaryIndigo, padding: const EdgeInsets.symmetric(vertical: 14)),
-              child: Text(_saving ? 'Saving...' : 'Register Tenant'),
+              child: Text(_saving ? 'Saving...' : (_isEditing ? 'Update Tenant' : 'Register Tenant')),
             ),
           ],
         ),
@@ -235,7 +334,19 @@ class _TenantDetailScreenState extends ConsumerState<TenantDetailScreen> {
     final payments = _tenant?['payments'] as List? ?? [];
 
     return Scaffold(
-      appBar: AppBar(title: Text(_tenant?['full_name']?.toString() ?? 'Tenant Profile')),
+      appBar: AppBar(
+        title: Text(_tenant?['full_name']?.toString() ?? 'Tenant Profile'),
+        actions: [
+          if (_tenant != null)
+            IconButton(
+              icon: const Icon(Icons.edit_outlined),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => AddTenantScreen(tenant: _tenant)),
+              ).then((_) => _load()),
+            ),
+        ],
+      ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
@@ -250,7 +361,10 @@ class _TenantDetailScreenState extends ConsumerState<TenantDetailScreen> {
                         Text(_tenant!['full_name'].toString(), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                         const SizedBox(height: 4),
                         Text('Mobile: ${_tenant!['mobile']}'),
+                        if (_tenant!['alternate_mobile'] != null) Text('Alt Mobile: ${_tenant!['alternate_mobile']}'),
+                        if (_tenant!['email'] != null) Text('Email: ${_tenant!['email']}'),
                         Text('Aadhaar: ${_tenant!['masked_aadhaar'] ?? 'Not provided'}'),
+                        if (_tenant!['permanent_address'] != null) Text('Address: ${_tenant!['permanent_address']}'),
                         const SizedBox(height: 8),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,

@@ -7,6 +7,7 @@ import 'package:rental_manager_app/core/utils/formatters.dart';
 import 'package:rental_manager_app/providers/auth_provider.dart';
 import 'package:rental_manager_app/screens/login_screen.dart';
 import 'package:rental_manager_app/screens/meter_readings_screen.dart';
+import 'package:rental_manager_app/screens/tenants_screen.dart';
 import 'package:rental_manager_app/widgets/status_badge.dart';
 
 class _FakeApiClient extends ApiClient {
@@ -73,6 +74,32 @@ void main() {
     expect(find.text('Year *'), findsOneWidget);
     expect(find.text('Reading Date *'), findsOneWidget);
     expect(find.text('Previous: 1250'), findsOneWidget);
+  });
+
+  testWidgets('AddTenantScreen pre-fills existing tenant in edit mode', (WidgetTester tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(
+          home: AddTenantScreen(
+            tenant: {
+              'id': 1,
+              'full_name': 'Pankaj Kumar',
+              'mobile': '9811112222',
+              'masked_aadhaar': 'XXXX-XXXX-2345',
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Edit Tenant'), findsOneWidget);
+    expect(find.text('Pankaj Kumar'), findsOneWidget);
+    await tester.drag(find.byType(ListView), const Offset(0, -500));
+    await tester.pumpAndSettle();
+    expect(find.text('Update Tenant'), findsOneWidget);
   });
 
   testWidgets('StatusBadge renders human-readable labels', (WidgetTester tester) async {
