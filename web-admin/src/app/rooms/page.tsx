@@ -231,7 +231,7 @@ export default function RoomsPage() {
                       </td>
                       <td className="px-6 py-3.5 text-right space-x-2">
                         <Link
-                          href={`/rooms/${r.id}`}
+                          href={`/rooms/detail?id=${r.id}`}
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-xs font-medium hover:bg-indigo-100"
                         >
                           <Eye className="w-3.5 h-3.5" /> History

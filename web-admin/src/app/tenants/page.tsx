@@ -178,7 +178,7 @@ export default function TenantsPage() {
                       </td>
                       <td className="px-6 py-3.5 text-right">
                         <Link
-                          href={`/tenants/${t.id}`}
+                          href={`/tenants/detail?id=${t.id}`}
                           className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 text-xs font-semibold hover:bg-indigo-100"
                         >
                           <Eye className="w-3.5 h-3.5" /> Profile &amp; KYC

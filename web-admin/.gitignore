@@ -6,9 +6,8 @@
 # testing
 /coverage
 
-# next.js
+# next.js build cache (keep prebuilt /out for zero-build server deploy)
 /.next/
-/out/
 
 # production
 /build

@@ -46,6 +46,15 @@ require __DIR__.'/../vendor/autoload.php';
 
 $app = require_once __DIR__.'/../bootstrap/app.php';
 
+if (isset($_SERVER['SCRIPT_NAME']) && substr($_SERVER['SCRIPT_NAME'], -25) === '/backend/public/index.php') {
+    $subdir = substr($_SERVER['SCRIPT_NAME'], 0, -25);
+    $reqUri = $_SERVER['REQUEST_URI'] ?? '';
+    if ($subdir !== '' && (strpos($reqUri, $subdir . '/api') === 0 || strpos($reqUri, $subdir . '/sanctum') === 0)) {
+        $_SERVER['SCRIPT_NAME'] = $subdir . '/index.php';
+        $_SERVER['PHP_SELF'] = $subdir . '/index.php';
+    }
+}
+
 $kernel = $app->make(Kernel::class);
 
 $response = $kernel->handle(

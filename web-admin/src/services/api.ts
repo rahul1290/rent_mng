@@ -1,4 +1,17 @@
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000/api';
+const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? '/rent_mng';
+
+function getApiBaseUrl(): string {
+  if (process.env.NEXT_PUBLIC_API_URL) {
+    return process.env.NEXT_PUBLIC_API_URL;
+  }
+  if (typeof window !== 'undefined') {
+    const { hostname, origin } = window.location;
+    if (hostname !== '127.0.0.1' && hostname !== 'localhost') {
+      return `${origin}${BASE_PATH}/api`;
+    }
+  }
+  return 'http://127.0.0.1:8000/api';
+}
 
 export function getAuthToken(): string | null {
   if (typeof window === 'undefined') return null;
@@ -42,14 +55,14 @@ export async function apiRequest<T = unknown>(
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  const res = await fetch(`${API_BASE_URL}${endpoint}`, {
+  const res = await fetch(`${getApiBaseUrl()}${endpoint}`, {
     ...options,
     headers,
   });
 
   if (res.status === 401 && typeof window !== 'undefined' && !endpoint.startsWith('/login')) {
     setAuthToken(null);
-    window.location.href = '/login';
+    window.location.href = `${BASE_PATH}/login/`;
     throw new ApiError('Session expired. Please sign in again.', 401);
   }
 
@@ -67,7 +80,7 @@ export async function apiRequest<T = unknown>(
 
 export async function downloadAuthorizedFile(endpoint: string, filename: string): Promise<void> {
   const token = getAuthToken();
-  const res = await fetch(`${API_BASE_URL}${endpoint}`, {
+  const res = await fetch(`${getApiBaseUrl()}${endpoint}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (!res.ok) {

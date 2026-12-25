@@ -1,0 +1,29 @@
+<IfModule mod_rewrite.c>
+    Options -Indexes -MultiViews
+    RewriteEngine On
+
+    # Forward Authorization header to PHP/Laravel (required on CGI/FastCGI/cPanel)
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+    # Block direct access to sensitive directories and files
+    RewriteRule ^(\.git|docs|mobile-app|backend/(app|bootstrap|config|database|resources|routes|storage|tests|vendor)|web-admin/(src|node_modules|\.next)) - [F,L]
+    RewriteRule ^(.*\.)?(env|env\.example|env\.local|gitignore|gitattributes|editorconfig|styleci\.yml)$ - [F,L]
+    RewriteRule ^backend/(artisan|composer\.(json|lock)|package\.json|phpunit\.xml|webpack\.mix\.js)$ - [F,L]
+
+    # Route /api/* and /sanctum/* to Laravel backend
+    RewriteRule ^api(/.*)?$ backend/public/index.php [L,QSA]
+    RewriteRule ^sanctum(/.*)?$ backend/public/index.php [L,QSA]
+
+    # Already routed into web-admin/out or backend/public
+    RewriteRule ^(web-admin/out|backend/public)(/.*)?$ - [L]
+
+    # Root URL -> Next.js static dashboard
+    RewriteRule ^$ web-admin/out/index.html [L]
+
+    # Static assets with file extensions (_next/static/*, css, js, images, etc.)
+    RewriteRule ^(.+\.[a-zA-Z0-9]+)$ web-admin/out/$1 [L]
+
+    # Next.js static page routes (with or without trailing slash) -> web-admin/out/<route>/index.html
+    RewriteRule ^(.+?)/?$ web-admin/out/$1/index.html [L]
+</IfModule>

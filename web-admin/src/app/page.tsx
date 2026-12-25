@@ -349,13 +349,13 @@ export default function DashboardPage() {
                       summary.room_wise_status.map((row) => (
                         <tr key={row.room_id} className="hover:bg-slate-50/70">
                           <td className="px-6 py-3.5 font-semibold text-slate-900">
-                            <Link href={`/rooms/${row.room_id}`} className="text-indigo-600 hover:underline">
+                            <Link href={`/rooms/detail?id=${row.room_id}`} className="text-indigo-600 hover:underline">
                               Room {row.room_number}
                             </Link>
                           </td>
                           <td className="px-6 py-3.5 text-slate-700">
                             {row.tenant_name ? (
-                              <Link href={`/tenants/${row.tenant_id}`} className="hover:underline">
+                              <Link href={`/tenants/detail?id=${row.tenant_id}`} className="hover:underline">
                                 {row.tenant_name}
                               </Link>
                             ) : (
