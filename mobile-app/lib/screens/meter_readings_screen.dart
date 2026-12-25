@@ -12,7 +12,17 @@ class MeterReadingEntryScreen extends ConsumerStatefulWidget {
 }
 
 class _MeterReadingEntryScreenState extends ConsumerState<MeterReadingEntryScreen> {
+  static const List<String> _monthNames = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December',
+  ];
+
+  late int _month;
+  late int _year;
+  late DateTime _readingDate;
+
   List<Map<String, dynamic>> _meters = [];
+  List<Map<String, dynamic>> _missingRooms = [];
   int? _meterId;
   Map<String, dynamic>? _meterDetail;
   Map<String, dynamic>? _preview;
@@ -24,30 +34,102 @@ class _MeterReadingEntryScreenState extends ConsumerState<MeterReadingEntryScree
   @override
   void initState() {
     super.initState();
+    final now = DateTime.now();
+    _month = now.month;
+    _year = now.year;
+    _readingDate = now;
     _loadMeters();
   }
 
+  @override
+  void dispose() {
+    _currCtrl.dispose();
+    _remarksCtrl.dispose();
+    super.dispose();
+  }
+
+  String get _readingDateStr => _readingDate.toIso8601String().substring(0, 10);
+
   Future<void> _loadMeters() async {
-    final data = await ref.read(apiClientProvider).get('/meters');
-    if (!mounted) return;
-    final list = (data as List).map((e) => Map<String, dynamic>.from(e as Map)).where((m) => m['status'] == 'active').toList();
-    setState(() {
-      _meters = list;
-      if (list.isNotEmpty) {
-        _meterId = list.first['id'] as int;
-        _loadReadings(_meterId!);
+    try {
+      final api = ref.read(apiClientProvider);
+      final results = await Future.wait([
+        api.get('/meters'),
+        api.get('/meters/missing-readings', query: {'month': _month, 'year': _year}),
+      ]);
+      if (!mounted) return;
+      final list = (results[0] as List)
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .where((m) => m['status'] == 'active')
+          .toList();
+      final missing = (results[1] as List)
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+
+      setState(() {
+        _meters = list;
+        _missingRooms = missing;
+        if (list.isNotEmpty && (_meterId == null || !list.any((m) => m['id'] == _meterId))) {
+          _meterId = list.first['id'] as int;
+        }
+      });
+      if (_meterId != null) {
+        await _loadReadings(_meterId!);
       }
-    });
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = e.toString());
+      }
+    }
+  }
+
+  Future<void> _loadMissingReadings() async {
+    try {
+      final data = await ref.read(apiClientProvider).get(
+        '/meters/missing-readings',
+        query: {'month': _month, 'year': _year},
+      );
+      if (!mounted) return;
+      setState(() {
+        _missingRooms = (data as List)
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
+      });
+    } catch (_) {}
   }
 
   Future<void> _loadReadings(int meterId) async {
-    final data = await ref.read(apiClientProvider).get('/meters/$meterId/readings');
-    if (!mounted) return;
-    setState(() {
-      _meterDetail = Map<String, dynamic>.from(data as Map);
-      _preview = null;
-      _currCtrl.clear();
-    });
+    try {
+      final data = await ref.read(apiClientProvider).get(
+        '/meters/$meterId/readings',
+        query: {'reading_date': _readingDateStr},
+      );
+      if (!mounted) return;
+      setState(() {
+        _meterDetail = Map<String, dynamic>.from(data as Map);
+        _preview = null;
+        _currCtrl.clear();
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = e.toString());
+      }
+    }
+  }
+
+  Future<void> _pickReadingDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _readingDate,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2100),
+    );
+    if (picked != null && mounted) {
+      setState(() => _readingDate = picked);
+      if (_meterId != null) {
+        await _loadReadings(_meterId!);
+      }
+    }
   }
 
   Future<void> _previewReading() async {
@@ -56,11 +138,15 @@ class _MeterReadingEntryScreenState extends ConsumerState<MeterReadingEntryScree
     try {
       final res = await ref.read(apiClientProvider).post('/meters/$_meterId/readings/preview', data: {
         'current_reading': double.parse(_currCtrl.text),
-        'reading_date': DateTime.now().toIso8601String().substring(0, 10),
+        'reading_date': _readingDateStr,
       });
-      if (mounted) setState(() => _preview = Map<String, dynamic>.from(res as Map));
+      if (mounted) {
+        setState(() => _preview = Map<String, dynamic>.from(res as Map));
+      }
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) {
+        setState(() => _error = e.toString());
+      }
     }
   }
 
@@ -71,42 +157,79 @@ class _MeterReadingEntryScreenState extends ConsumerState<MeterReadingEntryScree
       _error = null;
     });
     try {
-      final now = DateTime.now();
       await ref.read(apiClientProvider).post('/meters/$_meterId/readings', data: {
-        'reading_date': now.toIso8601String().substring(0, 10),
-        'billing_month': now.month,
-        'billing_year': now.year,
+        'reading_date': _readingDateStr,
+        'billing_month': _month,
+        'billing_year': _year,
         'current_reading': double.parse(_currCtrl.text),
         'remarks': _remarksCtrl.text.trim().isEmpty ? null : _remarksCtrl.text.trim(),
       });
+      _remarksCtrl.clear();
       await _loadReadings(_meterId!);
+      await _loadMissingReadings();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Meter reading saved!')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Meter reading saved!')),
+        );
       }
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) {
+        setState(() => _error = e.toString());
+      }
     } finally {
-      if (mounted) setState(() => _saving = false);
+      if (mounted) {
+        setState(() => _saving = false);
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final history = _meterDetail?['readings'] as List? ?? [];
+    final tenantName = _meterDetail?['meter']?['room']?['active_tenancy']?['tenant']?['full_name'];
 
     return Scaffold(
       appBar: AppBar(title: const Text('Meter Readings')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          if (_error != null) Text(_error!, style: const TextStyle(color: AppTheme.pendingRed)),
+          if (_missingRooms.isNotEmpty) ...[
+            Card(
+              color: const Color(0xFFFFFBEB),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  children: [
+                    const Icon(Icons.warning_amber_rounded, color: AppTheme.partialOrange),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        '${_missingRooms.length} room(s) missing reading for ${_monthNames[_month - 1]} $_year: '
+                        '${_missingRooms.map((r) => 'Room ${r['room_number']}').join(', ')}',
+                        style: const TextStyle(fontSize: 12, color: Color(0xFF92400E), fontWeight: FontWeight.w500),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (_error != null) ...[
+            Text(_error!, style: const TextStyle(color: AppTheme.pendingRed)),
+            const SizedBox(height: 8),
+          ],
           DropdownButtonFormField<int>(
             initialValue: _meterId,
-            decoration: const InputDecoration(labelText: 'Room / Meter'),
+            decoration: const InputDecoration(labelText: 'Room / Meter *'),
             items: _meters.map((m) {
+              final tName = m['room']?['active_tenancy']?['tenant']?['full_name'];
               return DropdownMenuItem(
                 value: m['id'] as int,
-                child: Text('Room ${m['room']?['room_number'] ?? '-'} (${m['meter_number']})'),
+                child: Text(
+                  'Room ${m['room']?['room_number'] ?? '-'} (${m['meter_number']})${tName != null ? ' - $tName' : ''}',
+                  overflow: TextOverflow.ellipsis,
+                ),
               );
             }).toList(),
             onChanged: (v) {
@@ -117,15 +240,83 @@ class _MeterReadingEntryScreenState extends ConsumerState<MeterReadingEntryScree
             },
           ),
           const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: DropdownButtonFormField<int>(
+                  initialValue: _month,
+                  decoration: const InputDecoration(labelText: 'Month *'),
+                  items: List.generate(
+                    12,
+                    (i) => DropdownMenuItem(
+                      value: i + 1,
+                      child: Text(_monthNames[i]),
+                    ),
+                  ),
+                  onChanged: (v) {
+                    if (v != null) {
+                      setState(() => _month = v);
+                      _loadMissingReadings();
+                    }
+                  },
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                flex: 2,
+                child: DropdownButtonFormField<int>(
+                  initialValue: _year,
+                  decoration: const InputDecoration(labelText: 'Year *'),
+                  items: [2024, 2025, 2026, 2027, 2028]
+                      .map((y) => DropdownMenuItem(value: y, child: Text('$y')))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) {
+                      setState(() => _year = v);
+                      _loadMissingReadings();
+                    }
+                  },
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          InkWell(
+            onTap: _pickReadingDate,
+            borderRadius: BorderRadius.circular(12),
+            child: InputDecorator(
+              decoration: const InputDecoration(
+                labelText: 'Reading Date *',
+                suffixIcon: Icon(Icons.calendar_today_outlined, size: 18),
+              ),
+              child: Text(_readingDateStr),
+            ),
+          ),
+          const SizedBox(height: 12),
           if (_meterDetail != null)
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(14),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                child: Column(
                   children: [
-                    Text('Previous: ${_meterDetail!['suggested_previous_reading']}', style: const TextStyle(fontWeight: FontWeight.w600)),
-                    Text('Rate: ${Formatters.currency(_meterDetail!['applicable_rate'])}/u', style: const TextStyle(color: AppTheme.primaryIndigo, fontWeight: FontWeight.bold)),
+                    if (tenantName != null) ...[
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Current Tenant', style: TextStyle(fontSize: 12, color: Color(0xFF64748B))),
+                          Text(tenantName.toString(), style: const TextStyle(fontWeight: FontWeight.w600)),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                    ],
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text('Previous: ${_meterDetail!['suggested_previous_reading']}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                        Text('Rate: ${Formatters.currency(_meterDetail!['applicable_rate'])}/u', style: const TextStyle(color: AppTheme.primaryIndigo, fontWeight: FontWeight.bold)),
+                      ],
+                    ),
                   ],
                 ),
               ),
@@ -176,7 +367,7 @@ class _MeterReadingEntryScreenState extends ConsumerState<MeterReadingEntryScree
             return Card(
               child: ListTile(
                 title: Text('${item['previous_reading']} → ${item['current_reading']} (${item['units_consumed']} u)'),
-                subtitle: Text('${Formatters.shortDate(item['reading_date']?.toString())} • ${item['reading_type']}'),
+                subtitle: Text('${item['billing_month']}/${item['billing_year']} • ${Formatters.shortDate(item['reading_date']?.toString())} • ${item['reading_type']}'),
                 trailing: Text(Formatters.currency(item['total_amount']), style: const TextStyle(fontWeight: FontWeight.bold)),
               ),
             );

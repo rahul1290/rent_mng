@@ -2,9 +2,44 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rental_manager_app/core/network/api_client.dart';
 import 'package:rental_manager_app/core/utils/formatters.dart';
+import 'package:rental_manager_app/providers/auth_provider.dart';
 import 'package:rental_manager_app/screens/login_screen.dart';
+import 'package:rental_manager_app/screens/meter_readings_screen.dart';
 import 'package:rental_manager_app/widgets/status_badge.dart';
+
+class _FakeApiClient extends ApiClient {
+  @override
+  Future<dynamic> get(String path, {Map<String, dynamic>? query}) async {
+    if (path == '/meters') {
+      return [
+        {
+          'id': 1,
+          'meter_number': 'MTR-101',
+          'status': 'active',
+          'room': {'room_number': '101'},
+        }
+      ];
+    }
+    if (path == '/meters/missing-readings') {
+      return [];
+    }
+    if (path.endsWith('/readings')) {
+      return {
+        'meter': {
+          'id': 1,
+          'meter_number': 'MTR-101',
+          'room': {'room_number': '101'},
+        },
+        'suggested_previous_reading': 1250,
+        'applicable_rate': 8,
+        'readings': [],
+      };
+    }
+    return [];
+  }
+}
 
 void main() {
   testWidgets('Login screen renders credentials form and Sign In button', (WidgetTester tester) async {
@@ -19,6 +54,25 @@ void main() {
 
     expect(find.text('Rental Manager'), findsOneWidget);
     expect(find.text('Sign In'), findsOneWidget);
+  });
+
+  testWidgets('MeterReadingEntryScreen renders Month, Year, and Reading Date fields', (WidgetTester tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          apiClientProvider.overrideWithValue(_FakeApiClient()),
+        ],
+        child: const MaterialApp(home: MeterReadingEntryScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Month *'), findsOneWidget);
+    expect(find.text('Year *'), findsOneWidget);
+    expect(find.text('Reading Date *'), findsOneWidget);
+    expect(find.text('Previous: 1250'), findsOneWidget);
   });
 
   testWidgets('StatusBadge renders human-readable labels', (WidgetTester tester) async {
