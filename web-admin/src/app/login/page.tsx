@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { apiRequest, setAuthToken } from '@/services/api';
 
@@ -87,9 +88,13 @@ export default function LoginPage() {
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-indigo-50 via-white to-purple-50 p-4">
       <div className="w-full max-w-md bg-white rounded-2xl shadow-lg border border-slate-200 p-8">
         <div className="flex items-center gap-3 mb-6">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-purple-600 flex items-center justify-center text-white font-bold">
-            RM
-          </div>
+          <Image
+            src="/logo.png"
+            alt="Rental Manager"
+            width={44}
+            height={44}
+            className="w-11 h-11 rounded-xl object-cover"
+          />
           <div>
             <h1 className="text-xl font-bold text-slate-900">Rental Manager</h1>
             <p className="text-xs text-slate-500">Owner Web Admin Console</p>

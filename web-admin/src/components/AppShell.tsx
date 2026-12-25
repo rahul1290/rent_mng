@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -84,9 +85,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       >
         <div className="h-16 px-6 flex items-center justify-between border-b border-slate-100">
           <Link href="/" className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-600 to-purple-600 flex items-center justify-center text-white font-bold text-sm">
-              RM
-            </div>
+            <Image
+              src="/logo.png"
+              alt="Rental Manager"
+              width={32}
+              height={32}
+              className="w-8 h-8 rounded-lg object-cover"
+            />
             <div>
               <p className="text-sm font-bold text-slate-900 leading-tight">Rental Manager</p>
               <p className="text-[11px] text-slate-400">Admin Console</p>
