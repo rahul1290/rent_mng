@@ -42,6 +42,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/properties', [PropertyController::class, 'store']);
     Route::get('/properties/{id}', [PropertyController::class, 'show']);
     Route::put('/properties/{id}', [PropertyController::class, 'update']);
+    Route::post('/properties/{id}/monthly-rate', [PropertyController::class, 'saveMonthlyRate']);
 
     // Rooms
     Route::get('/rooms', [RoomController::class, 'index']);

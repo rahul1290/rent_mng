@@ -16,6 +16,7 @@ interface BillPreviewItem {
   rent_amount: number;
   electricity_units: number;
   electricity_amount: number;
+  maintenance_amount?: number;
   previous_outstanding: number;
   advance_adjusted: number;
   total_payable: number;
@@ -185,6 +186,7 @@ export default function MonthlyBillsPage() {
                   <th className="px-4 py-3">Room / Tenant</th>
                   <th className="px-4 py-3 text-right">Rent</th>
                   <th className="px-4 py-3 text-right">Electricity</th>
+                  <th className="px-4 py-3 text-right">Maint / Other</th>
                   <th className="px-4 py-3 text-right">Adv Adj</th>
                   <th className="px-4 py-3 text-right">Payable</th>
                   <th className="px-4 py-3 text-right">Paid</th>
@@ -196,7 +198,7 @@ export default function MonthlyBillsPage() {
               <tbody className="divide-y divide-slate-100">
                 {bills.length === 0 ? (
                   <tr>
-                    <td colSpan={10} className="px-6 py-8 text-center text-slate-500">
+                    <td colSpan={11} className="px-6 py-8 text-center text-slate-500">
                       No bills generated for {month}/{year}. Click &quot;Preview &amp; Generate Bills&quot;.
                     </td>
                   </tr>
@@ -212,6 +214,9 @@ export default function MonthlyBillsPage() {
                       <td className="px-4 py-3 text-right">
                         {formatCurrency(b.electricity_amount)}
                         <span className="block text-[11px] text-slate-400">{b.electricity_units} u</span>
+                      </td>
+                      <td className="px-4 py-3 text-right text-slate-700">
+                        {formatCurrency(b.other_charges)}
                       </td>
                       <td className="px-4 py-3 text-right text-indigo-600">
                         {formatCurrency(b.advance_adjusted)}
@@ -291,6 +296,7 @@ export default function MonthlyBillsPage() {
                   <th className="px-3 py-2">Tenant</th>
                   <th className="px-3 py-2 text-right">Rent</th>
                   <th className="px-3 py-2 text-right">Electricity</th>
+                  <th className="px-3 py-2 text-right">Maint</th>
                   <th className="px-3 py-2 text-right">Prev Due</th>
                   <th className="px-3 py-2 text-right">Adv Adj</th>
                   <th className="px-3 py-2 text-right">Payable</th>
@@ -304,6 +310,7 @@ export default function MonthlyBillsPage() {
                     <td className="px-3 py-2">{p.tenant_name}</td>
                     <td className="px-3 py-2 text-right">{formatCurrency(p.rent_amount)}</td>
                     <td className="px-3 py-2 text-right">{formatCurrency(p.electricity_amount)}</td>
+                    <td className="px-3 py-2 text-right">{formatCurrency(p.maintenance_amount ?? 0)}</td>
                     <td className="px-3 py-2 text-right">{formatCurrency(p.previous_outstanding)}</td>
                     <td className="px-3 py-2 text-right text-indigo-600">{formatCurrency(p.advance_adjusted)}</td>
                     <td className="px-3 py-2 text-right font-bold">{formatCurrency(p.total_payable)}</td>

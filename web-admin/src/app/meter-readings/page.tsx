@@ -28,6 +28,8 @@ export default function MeterReadingsPage() {
 
   const [readingDate, setReadingDate] = useState(now.toISOString().slice(0, 10));
   const [currentReading, setCurrentReading] = useState('');
+  const [ratePerUnit, setRatePerUnit] = useState('');
+  const [maintenanceAmount, setMaintenanceAmount] = useState('0');
   const [remarks, setRemarks] = useState('');
   const [preview, setPreview] = useState<{
     previous_reading: number;
@@ -35,6 +37,8 @@ export default function MeterReadingsPage() {
     units_consumed: number;
     rate_per_unit: number;
     total_amount: number;
+    maintenance_amount: number;
+    grand_total: number;
     is_high_consumption: boolean;
   } | null>(null);
 
@@ -76,9 +80,10 @@ export default function MeterReadingsPage() {
     if (!id) return;
     try {
       const res = await apiRequest<MeterReadingsResponse>(
-        `/meters/${id}/readings?reading_date=${readingDate}`
+        `/meters/${id}/readings?reading_date=${readingDate}&month=${month}&year=${year}`
       );
       setDetail(res);
+      setRatePerUnit(String(res.applicable_rate));
       setPreview(null);
       setCurrentReading('');
     } catch (err) {
@@ -96,7 +101,7 @@ export default function MeterReadingsPage() {
       loadMeterDetail(selectedMeterId);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedMeterId]);
+  }, [selectedMeterId, month, year, readingDate]);
 
   async function handlePreview() {
     if (!selectedMeterId || !currentReading) return;
@@ -107,6 +112,10 @@ export default function MeterReadingsPage() {
         body: JSON.stringify({
           current_reading: Number(currentReading),
           reading_date: readingDate,
+          billing_month: month,
+          billing_year: year,
+          rate_per_unit: ratePerUnit !== '' ? Number(ratePerUnit) : undefined,
+          maintenance_amount: maintenanceAmount !== '' ? Number(maintenanceAmount) : 0,
         }),
       });
       setPreview(p);
@@ -128,10 +137,13 @@ export default function MeterReadingsPage() {
           billing_month: month,
           billing_year: year,
           current_reading: Number(currentReading),
+          rate_per_unit: ratePerUnit !== '' ? Number(ratePerUnit) : undefined,
+          maintenance_amount: maintenanceAmount !== '' ? Number(maintenanceAmount) : 0,
           remarks: remarks || null,
         }),
       });
       setRemarks('');
+      setMaintenanceAmount('0');
       await loadMeterDetail(selectedMeterId);
       await loadMeters();
     } catch (err) {
@@ -195,7 +207,7 @@ export default function MeterReadingsPage() {
           <div>
             <h2 className="text-xl font-bold text-slate-900">Electricity Meter Readings</h2>
             <p className="text-sm text-slate-500">
-              Automatic previous reading lookup, unit calculation, rate snapshot &amp; reading history
+              Automatic previous reading lookup, slab rate adjustment, maintenance amount &amp; history
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -239,7 +251,6 @@ export default function MeterReadingsPage() {
         )}
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Entry Form */}
           <form
             onSubmit={handleSaveReading}
             className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4 lg:col-span-1"
@@ -274,11 +285,6 @@ export default function MeterReadingsPage() {
                   </option>
                 ))}
               </select>
-              {!loadingMeters && meters.length === 0 && (
-                <p className="mt-1.5 text-xs text-amber-700">
-                  No active meters assigned yet. Click &quot;Add Meter&quot; above to attach a meter to a room.
-                </p>
-              )}
             </div>
 
             {detail && (
@@ -294,7 +300,7 @@ export default function MeterReadingsPage() {
                   <span className="font-semibold text-slate-900">{detail.suggested_previous_reading}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Applicable Rate</span>
+                  <span className="text-slate-500">Property Rate ({month}/{year})</span>
                   <span className="font-semibold text-indigo-600">
                     {formatCurrency(detail.applicable_rate)}/unit
                   </span>
@@ -359,6 +365,33 @@ export default function MeterReadingsPage() {
               </div>
             </div>
 
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">Rate / Unit (₹) *</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  required
+                  value={ratePerUnit}
+                  onChange={(e) => setRatePerUnit(e.target.value)}
+                  placeholder="8 or 8.5"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">Maintenance (₹)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={maintenanceAmount}
+                  onChange={(e) => setMaintenanceAmount(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+
             {preview && (
               <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-xs space-y-1">
                 <div className="flex justify-between">
@@ -366,12 +399,20 @@ export default function MeterReadingsPage() {
                   <span className="font-bold">{preview.units_consumed} units</span>
                 </div>
                 <div className="flex justify-between">
-                  <span>Rate</span>
+                  <span>Rate Applied</span>
                   <span>{formatCurrency(preview.rate_per_unit)}/unit</span>
                 </div>
-                <div className="flex justify-between text-sm font-bold text-indigo-700 pt-1 border-t border-indigo-200">
+                <div className="flex justify-between">
                   <span>Electricity Charges</span>
                   <span>{formatCurrency(preview.total_amount)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Maintenance Amount</span>
+                  <span>{formatCurrency(preview.maintenance_amount)}</span>
+                </div>
+                <div className="flex justify-between text-sm font-bold text-indigo-700 pt-1 border-t border-indigo-200">
+                  <span>Total (Elec + Maint)</span>
+                  <span>{formatCurrency(preview.grand_total)}</span>
                 </div>
                 {preview.is_high_consumption && (
                   <p className="text-amber-700 font-semibold pt-1">
@@ -400,7 +441,6 @@ export default function MeterReadingsPage() {
             </button>
           </form>
 
-          {/* Reading History */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden lg:col-span-2">
             <div className="px-6 py-4 border-b border-slate-100 font-semibold text-slate-800">
               Meter Reading History {detail ? `– ${detail.meter.meter_number}` : ''}
@@ -409,39 +449,35 @@ export default function MeterReadingsPage() {
               <table className="w-full text-sm text-left">
                 <thead className="bg-slate-50 text-xs uppercase text-slate-600">
                   <tr>
-                    <th className="px-4 py-3">Date</th>
-                    <th className="px-4 py-3">Period</th>
+                    <th className="px-4 py-3">Date / Period</th>
                     <th className="px-4 py-3">Tenant</th>
-                    <th className="px-4 py-3">Type</th>
                     <th className="px-4 py-3 text-right">Prev → Curr</th>
-                    <th className="px-4 py-3 text-right">Units</th>
-                    <th className="px-4 py-3 text-right">Amount</th>
+                    <th className="px-4 py-3 text-right">Units @ Rate</th>
+                    <th className="px-4 py-3 text-right">Elec Amt</th>
+                    <th className="px-4 py-3 text-right">Maint</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {!detail || detail.readings.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
+                      <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
                         No readings recorded for this meter yet.
                       </td>
                     </tr>
                   ) : (
                     detail.readings.map((r) => (
                       <tr key={r.id}>
-                        <td className="px-4 py-3">{r.reading_date?.slice(0, 10)}</td>
-                        <td className="px-4 py-3">{r.billing_month}/{r.billing_year}</td>
-                        <td className="px-4 py-3">{r.tenancy?.tenant?.full_name || '-'}</td>
-                        <td className="px-4 py-3 capitalize">
-                          {r.reading_type}
-                          {r.is_high_consumption && (
-                            <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">
-                              HIGH
-                            </span>
-                          )}
+                        <td className="px-4 py-3">
+                          <span className="block">{r.reading_date?.slice(0, 10)}</span>
+                          <span className="text-xs text-slate-400">{r.billing_month}/{r.billing_year} • {r.reading_type}</span>
                         </td>
+                        <td className="px-4 py-3">{r.tenancy?.tenant?.full_name || '-'}</td>
                         <td className="px-4 py-3 text-right">{r.previous_reading} → {r.current_reading}</td>
-                        <td className="px-4 py-3 text-right font-medium">{r.units_consumed}</td>
+                        <td className="px-4 py-3 text-right">
+                          {r.units_consumed} @ {formatCurrency(r.rate_per_unit)}
+                        </td>
                         <td className="px-4 py-3 text-right font-semibold">{formatCurrency(r.total_amount)}</td>
+                        <td className="px-4 py-3 text-right text-slate-600">{formatCurrency(r.maintenance_amount ?? 0)}</td>
                       </tr>
                     ))
                   )}

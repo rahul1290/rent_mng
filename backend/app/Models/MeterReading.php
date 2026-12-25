@@ -22,6 +22,7 @@ class MeterReading extends Model
         'units_consumed',
         'rate_per_unit',
         'total_amount',
+        'maintenance_amount',
         'photo_path',
         'status',
         'is_high_consumption',
@@ -40,6 +41,7 @@ class MeterReading extends Model
         'units_consumed' => 'float',
         'rate_per_unit' => 'float',
         'total_amount' => 'float',
+        'maintenance_amount' => 'float',
         'is_high_consumption' => 'boolean',
     ];
 

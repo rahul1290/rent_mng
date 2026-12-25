@@ -113,7 +113,7 @@ class BillingService
             $prevOutstanding = $this->getPreviousOutstanding($tenancy, $month, $year);
             $availableAdvance = $this->advanceService->getBalance($tenancy->tenant_id);
 
-            $gross = round($rentInfo['rent_amount'] + $elecInfo['total_amount'] + $prevOutstanding, 2);
+            $gross = round($rentInfo['rent_amount'] + $elecInfo['total_amount'] + $elecInfo['maintenance_amount'] + $prevOutstanding, 2);
             $suggestedAdvance = $autoApplyAdvance ? round(min($availableAdvance, $gross), 2) : 0.0;
             $totalPayable = max(0.0, round($gross - $suggestedAdvance, 2));
 
@@ -135,6 +135,7 @@ class BillingService
                 'electricity_units' => $elecInfo['units_consumed'],
                 'electricity_rate' => $elecInfo['rate_per_unit'],
                 'electricity_amount' => $elecInfo['total_amount'],
+                'maintenance_amount' => $elecInfo['maintenance_amount'],
                 'previous_outstanding' => $prevOutstanding,
                 'available_advance' => $availableAdvance,
                 'advance_adjusted' => $suggestedAdvance,
@@ -192,7 +193,9 @@ class BillingService
                 $rentInfo = $this->calculateRentForMonth($tenancy, $month, $year);
                 $elecInfo = $this->electricityService->getTenancyMonthConsumption($tenancy, $month, $year);
                 $prevOutstanding = $this->getPreviousOutstanding($tenancy, $month, $year);
-                $otherCharges = round((float) ($otherChargesByRoom[$tenancy->room_id] ?? 0.0), 2);
+                $maintenanceCharges = round((float) ($elecInfo['maintenance_amount'] ?? 0.0), 2);
+                $manualOtherCharges = round((float) ($otherChargesByRoom[$tenancy->room_id] ?? 0.0), 2);
+                $otherCharges = round($maintenanceCharges + $manualOtherCharges, 2);
 
                 $ownCharges = round($rentInfo['rent_amount'] + $elecInfo['total_amount'] + $otherCharges, 2);
                 $totalPayable = round($ownCharges + $prevOutstanding, 2);
@@ -256,14 +259,26 @@ class BillingService
                     ]);
                 }
 
-                if ($otherCharges > 0) {
+                if ($maintenanceCharges > 0) {
+                    BillItem::create([
+                        'bill_id' => $bill->id,
+                        'item_type' => 'other_charge',
+                        'description' => 'Maintenance Amount',
+                        'quantity' => 1,
+                        'unit_rate' => $maintenanceCharges,
+                        'amount' => $maintenanceCharges,
+                        'paid_amount' => 0,
+                    ]);
+                }
+
+                if ($manualOtherCharges > 0) {
                     BillItem::create([
                         'bill_id' => $bill->id,
                         'item_type' => 'other_charge',
                         'description' => 'Other Charges',
                         'quantity' => 1,
-                        'unit_rate' => $otherCharges,
-                        'amount' => $otherCharges,
+                        'unit_rate' => $manualOtherCharges,
+                        'amount' => $manualOtherCharges,
                         'paid_amount' => 0,
                     ]);
                 }

@@ -5,6 +5,7 @@ import '../core/utils/formatters.dart';
 import '../providers/auth_provider.dart';
 import 'meter_readings_screen.dart';
 import 'monthly_bills_screen.dart';
+import 'properties_screen.dart';
 import 'tenancy_actions_screen.dart';
 
 class MoreScreen extends ConsumerWidget {
@@ -30,6 +31,7 @@ class MoreScreen extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 12),
+          _MenuTile(icon: Icons.business, title: 'Properties & Monthly Rates', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PropertiesScreen()))),
           _MenuTile(icon: Icons.login, title: 'Move-In (Assign Room)', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MoveInScreen()))),
           _MenuTile(icon: Icons.logout, title: 'Move-Out Tenant', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MoveOutScreen()))),
           _MenuTile(icon: Icons.speed, title: 'Meter Readings & History', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MeterReadingEntryScreen()))),

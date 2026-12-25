@@ -7,12 +7,33 @@ import 'package:rental_manager_app/core/utils/formatters.dart';
 import 'package:rental_manager_app/providers/auth_provider.dart';
 import 'package:rental_manager_app/screens/login_screen.dart';
 import 'package:rental_manager_app/screens/meter_readings_screen.dart';
+import 'package:rental_manager_app/screens/properties_screen.dart';
 import 'package:rental_manager_app/screens/tenants_screen.dart';
 import 'package:rental_manager_app/widgets/status_badge.dart';
 
 class _FakeApiClient extends ApiClient {
   @override
   Future<dynamic> get(String path, {Map<String, dynamic>? query}) async {
+    if (path == '/properties') {
+      return [
+        {
+          'id': 1,
+          'name': 'Shanti Niwas',
+          'city': 'Delhi',
+          'default_electricity_rate': 8,
+          'rooms_count': 2,
+          'electricity_rates': [
+            {
+              'id': 10,
+              'billing_month': 12,
+              'billing_year': 2026,
+              'rate_per_unit': 8.5,
+              'effective_from': '2026-12-01',
+            }
+          ],
+        }
+      ];
+    }
     if (path == '/meters') {
       return [
         {
@@ -74,6 +95,26 @@ void main() {
     expect(find.text('Year *'), findsOneWidget);
     expect(find.text('Reading Date *'), findsOneWidget);
     expect(find.text('Previous: 1250'), findsOneWidget);
+    expect(find.text('Rate / Unit (₹) *'), findsOneWidget);
+    expect(find.text('Maintenance (₹)'), findsOneWidget);
+  });
+
+  testWidgets('PropertiesScreen renders property list and Set Monthly Rate button', (WidgetTester tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          apiClientProvider.overrideWithValue(_FakeApiClient()),
+        ],
+        child: const MaterialApp(home: PropertiesScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Properties & Rates'), findsOneWidget);
+    expect(find.text('Shanti Niwas'), findsOneWidget);
+    expect(find.text('Set Month-wise Electricity Rate'), findsOneWidget);
   });
 
   testWidgets('AddTenantScreen pre-fills existing tenant in edit mode', (WidgetTester tester) async {

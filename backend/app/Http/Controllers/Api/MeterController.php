@@ -138,8 +138,15 @@ class MeterController extends Controller
             ->get();
 
         $lastReading = $this->electricityService->getLastApprovedReadingValue($meter);
+        $billingMonth = $request->filled('month') ? (int) $request->input('month') : null;
+        $billingYear = $request->filled('year') ? (int) $request->input('year') : null;
         $rate = $meter->room
-            ? $this->electricityService->resolveRate($meter->room, $request->input('reading_date', now()->toDateString()))
+            ? $this->electricityService->resolveRate(
+                $meter->room,
+                $request->input('reading_date', now()->toDateString()),
+                $billingMonth,
+                $billingYear
+            )
             : (float) ($meter->default_rate ?: 0);
 
         return $this->successResponse([
@@ -162,6 +169,9 @@ class MeterController extends Controller
             'reading_date' => 'nullable|date',
             'previous_reading' => 'nullable|numeric|min:0',
             'rate_per_unit' => 'nullable|numeric|min:0',
+            'maintenance_amount' => 'nullable|numeric|min:0',
+            'billing_month' => 'nullable|integer|min:1|max:12',
+            'billing_year' => 'nullable|integer|min:2000|max:2100',
         ]);
 
         $preview = $this->electricityService->previewReading(
@@ -169,7 +179,10 @@ class MeterController extends Controller
             (float) $validated['current_reading'],
             $validated['reading_date'] ?? now()->toDateString(),
             isset($validated['previous_reading']) ? (float) $validated['previous_reading'] : null,
-            isset($validated['rate_per_unit']) ? (float) $validated['rate_per_unit'] : null
+            isset($validated['rate_per_unit']) ? (float) $validated['rate_per_unit'] : null,
+            isset($validated['maintenance_amount']) ? (float) $validated['maintenance_amount'] : 0.0,
+            isset($validated['billing_month']) ? (int) $validated['billing_month'] : null,
+            isset($validated['billing_year']) ? (int) $validated['billing_year'] : null
         );
 
         return $this->successResponse($preview, 'Meter reading preview calculated.');
@@ -190,6 +203,7 @@ class MeterController extends Controller
             'previous_reading' => 'nullable|numeric|min:0',
             'current_reading' => 'required|numeric|min:0',
             'rate_per_unit' => 'nullable|numeric|min:0',
+            'maintenance_amount' => 'nullable|numeric|min:0',
             'tenancy_id' => 'nullable|integer|exists:tenancies,id',
             'correction_of_id' => 'nullable|integer|exists:meter_readings,id',
             'correction_reason' => 'nullable|string|max:500',
@@ -281,8 +295,10 @@ class MeterController extends Controller
             'property_id' => 'nullable|integer|exists:properties,id',
             'room_id' => 'nullable|integer|exists:rooms,id',
             'rate_per_unit' => 'required|numeric|min:0',
-            'effective_from' => 'required|date',
-            'effective_to' => 'nullable|date|after_or_equal:effective_from',
+            'billing_month' => 'nullable|integer|min:1|max:12',
+            'billing_year' => 'nullable|integer|min:2000|max:2100',
+            'effective_from' => 'required_without_all:billing_month,billing_year|nullable|date',
+            'effective_to' => 'nullable|date',
             'notes' => 'nullable|string|max:500',
         ]);
 
@@ -295,15 +311,39 @@ class MeterController extends Controller
             })->findOrFail($validated['room_id']);
         }
 
-        $rate = ElectricityRate::create([
-            'owner_id' => $ownerId,
-            'property_id' => $validated['property_id'] ?? null,
-            'room_id' => $validated['room_id'] ?? null,
-            'rate_per_unit' => $validated['rate_per_unit'],
-            'effective_from' => $validated['effective_from'],
-            'effective_to' => $validated['effective_to'] ?? null,
-            'notes' => $validated['notes'] ?? null,
-        ]);
+        $billingMonth = isset($validated['billing_month']) ? (int) $validated['billing_month'] : null;
+        $billingYear = isset($validated['billing_year']) ? (int) $validated['billing_year'] : null;
+
+        if ($billingMonth !== null && $billingYear !== null) {
+            $periodStart = Carbon::create($billingYear, $billingMonth, 1)->startOfMonth()->toDateString();
+            $periodEnd = Carbon::create($billingYear, $billingMonth, 1)->endOfMonth()->toDateString();
+
+            $rate = ElectricityRate::updateOrCreate(
+                [
+                    'owner_id' => $ownerId,
+                    'property_id' => $validated['property_id'] ?? null,
+                    'room_id' => $validated['room_id'] ?? null,
+                    'billing_year' => $billingYear,
+                    'billing_month' => $billingMonth,
+                ],
+                [
+                    'rate_per_unit' => $validated['rate_per_unit'],
+                    'effective_from' => $periodStart,
+                    'effective_to' => $periodEnd,
+                    'notes' => $validated['notes'] ?? null,
+                ]
+            );
+        } else {
+            $rate = ElectricityRate::create([
+                'owner_id' => $ownerId,
+                'property_id' => $validated['property_id'] ?? null,
+                'room_id' => $validated['room_id'] ?? null,
+                'rate_per_unit' => $validated['rate_per_unit'],
+                'effective_from' => $validated['effective_from'],
+                'effective_to' => $validated['effective_to'] ?? null,
+                'notes' => $validated['notes'] ?? null,
+            ]);
+        }
 
         return $this->successResponse($rate->load(['property:id,name', 'room:id,room_number']), 'Electricity rate saved successfully.', 201);
     }

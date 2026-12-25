@@ -27,6 +27,8 @@ class _MeterReadingEntryScreenState extends ConsumerState<MeterReadingEntryScree
   Map<String, dynamic>? _meterDetail;
   Map<String, dynamic>? _preview;
   final _currCtrl = TextEditingController();
+  final _rateCtrl = TextEditingController();
+  final _maintCtrl = TextEditingController(text: '0');
   final _remarksCtrl = TextEditingController();
   bool _saving = false;
   String? _error;
@@ -44,6 +46,8 @@ class _MeterReadingEntryScreenState extends ConsumerState<MeterReadingEntryScree
   @override
   void dispose() {
     _currCtrl.dispose();
+    _rateCtrl.dispose();
+    _maintCtrl.dispose();
     _remarksCtrl.dispose();
     super.dispose();
   }
@@ -102,11 +106,17 @@ class _MeterReadingEntryScreenState extends ConsumerState<MeterReadingEntryScree
     try {
       final data = await ref.read(apiClientProvider).get(
         '/meters/$meterId/readings',
-        query: {'reading_date': _readingDateStr},
+        query: {
+          'reading_date': _readingDateStr,
+          'month': _month,
+          'year': _year,
+        },
       );
       if (!mounted) return;
+      final map = Map<String, dynamic>.from(data as Map);
       setState(() {
-        _meterDetail = Map<String, dynamic>.from(data as Map);
+        _meterDetail = map;
+        _rateCtrl.text = (map['applicable_rate'] ?? '').toString();
         _preview = null;
         _currCtrl.clear();
       });
@@ -139,6 +149,10 @@ class _MeterReadingEntryScreenState extends ConsumerState<MeterReadingEntryScree
       final res = await ref.read(apiClientProvider).post('/meters/$_meterId/readings/preview', data: {
         'current_reading': double.parse(_currCtrl.text),
         'reading_date': _readingDateStr,
+        'billing_month': _month,
+        'billing_year': _year,
+        'rate_per_unit': double.tryParse(_rateCtrl.text),
+        'maintenance_amount': double.tryParse(_maintCtrl.text) ?? 0,
       });
       if (mounted) {
         setState(() => _preview = Map<String, dynamic>.from(res as Map));
@@ -162,9 +176,12 @@ class _MeterReadingEntryScreenState extends ConsumerState<MeterReadingEntryScree
         'billing_month': _month,
         'billing_year': _year,
         'current_reading': double.parse(_currCtrl.text),
+        'rate_per_unit': double.tryParse(_rateCtrl.text),
+        'maintenance_amount': double.tryParse(_maintCtrl.text) ?? 0,
         'remarks': _remarksCtrl.text.trim().isEmpty ? null : _remarksCtrl.text.trim(),
       });
       _remarksCtrl.clear();
+      _maintCtrl.text = '0';
       await _loadReadings(_meterId!);
       await _loadMissingReadings();
       if (mounted) {
@@ -258,6 +275,7 @@ class _MeterReadingEntryScreenState extends ConsumerState<MeterReadingEntryScree
                     if (v != null) {
                       setState(() => _month = v);
                       _loadMissingReadings();
+                      if (_meterId != null) _loadReadings(_meterId!);
                     }
                   },
                 ),
@@ -275,6 +293,7 @@ class _MeterReadingEntryScreenState extends ConsumerState<MeterReadingEntryScree
                     if (v != null) {
                       setState(() => _year = v);
                       _loadMissingReadings();
+                      if (_meterId != null) _loadReadings(_meterId!);
                     }
                   },
                 ),
@@ -314,7 +333,7 @@ class _MeterReadingEntryScreenState extends ConsumerState<MeterReadingEntryScree
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text('Previous: ${_meterDetail!['suggested_previous_reading']}', style: const TextStyle(fontWeight: FontWeight.w600)),
-                        Text('Rate: ${Formatters.currency(_meterDetail!['applicable_rate'])}/u', style: const TextStyle(color: AppTheme.primaryIndigo, fontWeight: FontWeight.bold)),
+                        Text('Property Rate: ${Formatters.currency(_meterDetail!['applicable_rate'])}/u', style: const TextStyle(color: AppTheme.primaryIndigo, fontWeight: FontWeight.bold)),
                       ],
                     ),
                   ],
@@ -327,12 +346,32 @@ class _MeterReadingEntryScreenState extends ConsumerState<MeterReadingEntryScree
               Expanded(
                 child: TextField(
                   controller: _currCtrl,
-                  keyboardType: TextInputType.number,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   decoration: const InputDecoration(labelText: 'Current Reading *'),
                 ),
               ),
               const SizedBox(width: 8),
               OutlinedButton(onPressed: _previewReading, child: const Text('Preview')),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _rateCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'Rate / Unit (₹) *'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  controller: _maintCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'Maintenance (₹)'),
+                ),
+              ),
             ],
           ),
           if (_preview != null) ...[
@@ -344,8 +383,11 @@ class _MeterReadingEntryScreenState extends ConsumerState<MeterReadingEntryScree
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Units Consumed: ${_preview!['units_consumed']} kWh', style: const TextStyle(fontWeight: FontWeight.bold)),
-                    Text('Total Charge: ${Formatters.currency(_preview!['total_amount'])}', style: const TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primaryIndigo)),
+                    Text('Units: ${_preview!['units_consumed']} kWh @ ${Formatters.currency(_preview!['rate_per_unit'])}/u', style: const TextStyle(fontWeight: FontWeight.w600)),
+                    Text('Electricity Charge: ${Formatters.currency(_preview!['total_amount'])}'),
+                    Text('Maintenance Amount: ${Formatters.currency(_preview!['maintenance_amount'] ?? 0)}'),
+                    const Divider(),
+                    Text('Total (Elec + Maint): ${Formatters.currency(_preview!['grand_total'] ?? _preview!['total_amount'])}', style: const TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primaryIndigo)),
                   ],
                 ),
               ),
@@ -364,10 +406,11 @@ class _MeterReadingEntryScreenState extends ConsumerState<MeterReadingEntryScree
           const SizedBox(height: 8),
           ...history.map((r) {
             final item = Map<String, dynamic>.from(r as Map);
+            final maint = (item['maintenance_amount'] as num?) ?? 0;
             return Card(
               child: ListTile(
-                title: Text('${item['previous_reading']} → ${item['current_reading']} (${item['units_consumed']} u)'),
-                subtitle: Text('${item['billing_month']}/${item['billing_year']} • ${Formatters.shortDate(item['reading_date']?.toString())} • ${item['reading_type']}'),
+                title: Text('${item['previous_reading']} → ${item['current_reading']} (${item['units_consumed']} u @ ${Formatters.currency(item['rate_per_unit'])})'),
+                subtitle: Text('${item['billing_month']}/${item['billing_year']} • ${Formatters.shortDate(item['reading_date']?.toString())}${maint > 0 ? ' • Maint ${Formatters.currency(maint)}' : ''}'),
                 trailing: Text(Formatters.currency(item['total_amount']), style: const TextStyle(fontWeight: FontWeight.bold)),
               ),
             );

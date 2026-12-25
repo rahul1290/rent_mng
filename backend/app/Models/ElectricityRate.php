@@ -16,6 +16,8 @@ class ElectricityRate extends Model
         'rate_per_unit',
         'effective_from',
         'effective_to',
+        'billing_month',
+        'billing_year',
         'notes',
     ];
 
@@ -23,6 +25,8 @@ class ElectricityRate extends Model
         'rate_per_unit' => 'float',
         'effective_from' => 'date',
         'effective_to' => 'date',
+        'billing_month' => 'integer',
+        'billing_year' => 'integer',
     ];
 
     public function owner()

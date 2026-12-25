@@ -25,48 +25,27 @@ class ElectricityService
     }
 
     /**
-     * Resolve applicable electricity rate for a room on a given date.
+     * Resolve applicable electricity rate for a room on a given date or billing period.
      */
-    public function resolveRate(Room $room, string $dateString): float
+    public function resolveRate(Room $room, string $dateString, ?int $billingMonth = null, ?int $billingYear = null): float
     {
-        $date = Carbon::parse($dateString)->toDateString();
+        $date = ($billingMonth !== null && $billingYear !== null)
+            ? Carbon::create($billingYear, $billingMonth, 1)->endOfMonth()->toDateString()
+            : Carbon::parse($dateString)->toDateString();
 
-        $roomRate = ElectricityRate::where('room_id', $room->id)
-            ->where('effective_from', '<=', $date)
-            ->where(function ($q) use ($date) {
-                $q->whereNull('effective_to')->orWhere('effective_to', '>=', $date);
-            })
-            ->orderByDesc('effective_from')
-            ->orderByDesc('id')
-            ->first();
+        $findRate = function ($scopeCallback) use ($date, $billingMonth, $billingYear) {
+            if ($billingMonth !== null && $billingYear !== null) {
+                $exact = ElectricityRate::where($scopeCallback)
+                    ->where('billing_year', $billingYear)
+                    ->where('billing_month', $billingMonth)
+                    ->orderByDesc('id')
+                    ->first();
+                if ($exact) {
+                    return $exact;
+                }
+            }
 
-        if ($roomRate) {
-            return round((float) $roomRate->rate_per_unit, 2);
-        }
-
-        if ($room->default_electricity_rate !== null) {
-            return round((float) $room->default_electricity_rate, 2);
-        }
-
-        $propertyRate = ElectricityRate::where('property_id', $room->property_id)
-            ->whereNull('room_id')
-            ->where('effective_from', '<=', $date)
-            ->where(function ($q) use ($date) {
-                $q->whereNull('effective_to')->orWhere('effective_to', '>=', $date);
-            })
-            ->orderByDesc('effective_from')
-            ->orderByDesc('id')
-            ->first();
-
-        if ($propertyRate) {
-            return round((float) $propertyRate->rate_per_unit, 2);
-        }
-
-        $ownerId = $room->property ? $room->property->owner_id : null;
-        if ($ownerId) {
-            $ownerRate = ElectricityRate::where('owner_id', $ownerId)
-                ->whereNull('property_id')
-                ->whereNull('room_id')
+            return ElectricityRate::where($scopeCallback)
                 ->where('effective_from', '<=', $date)
                 ->where(function ($q) use ($date) {
                     $q->whereNull('effective_to')->orWhere('effective_to', '>=', $date);
@@ -74,10 +53,34 @@ class ElectricityService
                 ->orderByDesc('effective_from')
                 ->orderByDesc('id')
                 ->first();
+        };
 
+        $roomRate = $findRate(function ($q) use ($room) {
+            $q->where('room_id', $room->id);
+        });
+        if ($roomRate) {
+            return round((float) $roomRate->rate_per_unit, 2);
+        }
+
+        $propertyRate = $findRate(function ($q) use ($room) {
+            $q->where('property_id', $room->property_id)->whereNull('room_id');
+        });
+        if ($propertyRate) {
+            return round((float) $propertyRate->rate_per_unit, 2);
+        }
+
+        $ownerId = $room->property ? $room->property->owner_id : null;
+        if ($ownerId) {
+            $ownerRate = $findRate(function ($q) use ($ownerId) {
+                $q->where('owner_id', $ownerId)->whereNull('property_id')->whereNull('room_id');
+            });
             if ($ownerRate) {
                 return round((float) $ownerRate->rate_per_unit, 2);
             }
+        }
+
+        if ($room->default_electricity_rate !== null) {
+            return round((float) $room->default_electricity_rate, 2);
         }
 
         return $room->property ? round((float) $room->property->default_electricity_rate, 2) : 0.0;
@@ -98,14 +101,17 @@ class ElectricityService
     }
 
     /**
-     * Preview electricity units and charges before saving.
+     * Preview electricity units, charges, and maintenance amount before saving.
      */
     public function previewReading(
         ElectricityMeter $meter,
         float $currentReading,
         string $readingDate,
         ?float $previousOverride = null,
-        ?float $rateOverride = null
+        ?float $rateOverride = null,
+        float $maintenanceAmount = 0.0,
+        ?int $billingMonth = null,
+        ?int $billingYear = null
     ): array {
         $room = $meter->room;
         $previous = $previousOverride !== null ? round($previousOverride, 2) : $this->getLastApprovedReadingValue($meter);
@@ -118,8 +124,9 @@ class ElectricityService
         $units = round($current - $previous, 2);
         $rate = $rateOverride !== null
             ? round($rateOverride, 2)
-            : ($room ? $this->resolveRate($room, $readingDate) : round((float) ($meter->default_rate ?: 0), 2));
+            : ($room ? $this->resolveRate($room, $readingDate, $billingMonth, $billingYear) : round((float) ($meter->default_rate ?: 0), 2));
         $totalAmount = round($units * $rate, 2);
+        $maintenance = max(0.0, round($maintenanceAmount, 2));
         $isHigh = $this->isHighConsumption($meter->id, $units);
 
         return [
@@ -129,6 +136,8 @@ class ElectricityService
             'units_consumed' => $units,
             'rate_per_unit' => $rate,
             'total_amount' => $totalAmount,
+            'maintenance_amount' => $maintenance,
+            'grand_total' => round($totalAmount + $maintenance, 2),
             'is_high_consumption' => $isHigh,
         ];
     }
@@ -201,8 +210,9 @@ class ElectricityService
             $units = $readingType === 'meter_reset' ? 0.0 : round($current - $previous, 2);
             $rate = isset($data['rate_per_unit'])
                 ? round((float) $data['rate_per_unit'], 2)
-                : $this->resolveRate($room, $readingDate);
+                : $this->resolveRate($room, $readingDate, $billingMonth, $billingYear);
             $totalAmount = round($units * $rate, 2);
+            $maintenanceAmount = isset($data['maintenance_amount']) ? max(0.0, round((float) $data['maintenance_amount'], 2)) : 0.0;
             $isHigh = $readingType === 'regular' ? $this->isHighConsumption($meter->id, $units) : false;
 
             $reading = MeterReading::create([
@@ -218,6 +228,7 @@ class ElectricityService
                 'units_consumed' => $units,
                 'rate_per_unit' => $rate,
                 'total_amount' => $totalAmount,
+                'maintenance_amount' => $maintenanceAmount,
                 'photo_path' => $data['photo_path'] ?? null,
                 'status' => 'approved',
                 'is_high_consumption' => $isHigh,
@@ -333,8 +344,9 @@ class ElectricityService
                 'previous_reading' => null,
                 'current_reading' => null,
                 'units_consumed' => 0.0,
-                'rate_per_unit' => $this->resolveRate($tenancy->room, Carbon::create($year, $month, 1)->endOfMonth()->toDateString()),
+                'rate_per_unit' => $this->resolveRate($tenancy->room, Carbon::create($year, $month, 1)->endOfMonth()->toDateString(), $month, $year),
                 'total_amount' => 0.0,
+                'maintenance_amount' => 0.0,
                 'reading_ids' => [],
             ];
         }
@@ -343,6 +355,7 @@ class ElectricityService
         $last = $readings->last();
         $units = round((float) $readings->sum('units_consumed'), 2);
         $amount = round((float) $readings->sum('total_amount'), 2);
+        $maintenance = round((float) $readings->sum('maintenance_amount'), 2);
         $rate = round((float) $last->rate_per_unit, 2);
 
         return [
@@ -352,6 +365,7 @@ class ElectricityService
             'units_consumed' => $units,
             'rate_per_unit' => $rate,
             'total_amount' => $amount,
+            'maintenance_amount' => $maintenance,
             'reading_ids' => $readings->pluck('id')->all(),
         ];
     }

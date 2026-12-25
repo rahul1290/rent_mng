@@ -22,6 +22,7 @@ export interface Property {
   rooms_count?: number;
   occupied_rooms_count?: number;
   vacant_rooms_count?: number;
+  electricity_rates?: ElectricityRate[];
 }
 
 export interface ElectricityMeter {
@@ -127,6 +128,7 @@ export interface MeterReading {
   units_consumed: number;
   rate_per_unit: number;
   total_amount: number;
+  maintenance_amount?: number;
   status: string;
   is_high_consumption: boolean;
   remarks?: string | null;
@@ -142,6 +144,8 @@ export interface ElectricityRate {
   rate_per_unit: number;
   effective_from: string;
   effective_to?: string | null;
+  billing_month?: number | null;
+  billing_year?: number | null;
   notes?: string | null;
   property?: { id: number; name: string } | null;
   room?: { id: number; room_number: string } | null;

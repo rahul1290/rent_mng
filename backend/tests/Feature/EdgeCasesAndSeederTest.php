@@ -132,4 +132,106 @@ class EdgeCasesAndSeederTest extends TestCase
             ->assertStatus(200)
             ->assertJsonPath('data.remaining_balance', 3400);
     }
+
+    public function test_property_month_wise_rate_slab_override_and_maintenance_amount(): void
+    {
+        $owner = User::create([
+            'name' => 'Owner Three',
+            'email' => 'owner3@rental.local',
+            'mobile' => '9800002222',
+            'password' => Hash::make('password123'),
+            'is_active' => true,
+        ]);
+        Sanctum::actingAs($owner);
+
+        $prop = $this->postJson('/api/properties', [
+            'name' => 'Kohka Residency',
+            'default_electricity_rate' => 8,
+        ])->assertStatus(201);
+        $propertyId = $prop->json('data.id');
+
+        // Set property-level rate for Jan 2026 to ₹8.50/unit
+        $this->postJson('/api/properties/' . $propertyId . '/monthly-rate', [
+            'billing_month' => 1,
+            'billing_year' => 2026,
+            'rate_per_unit' => 8.5,
+            'notes' => 'Jan slab rate',
+        ])->assertStatus(201);
+
+        // Create two rooms without explicit room rate override
+        $room1 = $this->postJson('/api/rooms', [
+            'property_id' => $propertyId,
+            'room_number' => '1',
+            'monthly_rent' => 5000,
+            'initial_reading' => 100,
+        ])->assertStatus(201);
+        $room2 = $this->postJson('/api/rooms', [
+            'property_id' => $propertyId,
+            'room_number' => '2',
+            'monthly_rent' => 5000,
+            'initial_reading' => 200,
+        ])->assertStatus(201);
+
+        $meter1Id = $room1->json('data.active_meter.id');
+        $meter2Id = $room2->json('data.active_meter.id');
+
+        $tenant1 = $this->postJson('/api/tenants', ['full_name' => 'T1', 'mobile' => '9000000001'])->assertStatus(201);
+        $tenant2 = $this->postJson('/api/tenants', ['full_name' => 'T2', 'mobile' => '9000000002'])->assertStatus(201);
+
+        $this->postJson('/api/tenancies', [
+            'room_id' => $room1->json('data.id'),
+            'tenant_id' => $tenant1->json('data.id'),
+            'move_in_date' => '2026-01-01',
+            'opening_meter_reading' => 100,
+        ])->assertStatus(201);
+        $this->postJson('/api/tenancies', [
+            'room_id' => $room2->json('data.id'),
+            'tenant_id' => $tenant2->json('data.id'),
+            'move_in_date' => '2026-01-01',
+            'opening_meter_reading' => 200,
+        ])->assertStatus(201);
+
+        // Room 1 meter endpoint automatically resolves Jan 2026 property rate = 8.50 even when read on Feb 1
+        $this->getJson('/api/meters/' . $meter1Id . '/readings?month=1&year=2026&reading_date=2026-02-01')
+            ->assertStatus(200)
+            ->assertJsonPath('data.applicable_rate', 8.5);
+
+        // Room 1 saves with property rate 8.50 + maintenance 300
+        $r1 = $this->postJson('/api/meters/' . $meter1Id . '/readings', [
+            'reading_date' => '2026-02-01',
+            'billing_month' => 1,
+            'billing_year' => 2026,
+            'current_reading' => 200,
+            'maintenance_amount' => 300,
+        ])->assertStatus(201);
+        $this->assertEquals(8.5, (float) $r1->json('data.rate_per_unit'));
+        $this->assertEquals(850.0, (float) $r1->json('data.total_amount'));
+        $this->assertEquals(300.0, (float) $r1->json('data.maintenance_amount'));
+
+        // Room 2 overrides slab rate to 8.00 directly at reading entry + maintenance 150
+        $r2 = $this->postJson('/api/meters/' . $meter2Id . '/readings', [
+            'reading_date' => '2026-02-01',
+            'billing_month' => 1,
+            'billing_year' => 2026,
+            'current_reading' => 300,
+            'rate_per_unit' => 8.0,
+            'maintenance_amount' => 150,
+        ])->assertStatus(201);
+        $this->assertEquals(8.0, (float) $r2->json('data.rate_per_unit'));
+        $this->assertEquals(800.0, (float) $r2->json('data.total_amount'));
+        $this->assertEquals(150.0, (float) $r2->json('data.maintenance_amount'));
+
+        // Generate Jan 2026 bills -> maintenance automatically included in other_charges & total_payable
+        $bills = $this->postJson('/api/bills/generate', [
+            'month' => 1,
+            'year' => 2026,
+            'property_id' => $propertyId,
+            'finalize' => true,
+        ])->assertStatus(201);
+
+        $this->assertEquals(300.0, (float) $bills->json('data.0.other_charges'));
+        $this->assertEquals(6150.0, (float) $bills->json('data.0.total_payable'));
+        $this->assertEquals(150.0, (float) $bills->json('data.1.other_charges'));
+        $this->assertEquals(5950.0, (float) $bills->json('data.1.total_payable'));
+    }
 }
