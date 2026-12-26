@@ -100,8 +100,12 @@ class EdgeCasesAndSeederTest extends TestCase
         $this->assertEquals(600.0, (float) $billRes->json('data.0.electricity_amount'));
         $this->assertEquals(3600.0, (float) $billRes->json('data.0.total_payable'));
 
-        // Cannot directly edit finalized bill
-        $this->putJson('/api/bills/' . $billId, ['rent_amount' => 2500])->assertStatus(422);
+        // Can directly edit finalized bill BEFORE payment is collected
+        $this->putJson('/api/bills/' . $billId, ['rent_amount' => 3100])
+            ->assertStatus(200)
+            ->assertJsonPath('data.total_payable', 3700);
+        // Restore rent back to 3000 before adjustment assertion
+        $this->putJson('/api/bills/' . $billId, ['rent_amount' => 3000])->assertStatus(200);
 
         // Add credit adjustment of ₹200 -> remaining drops to ₹3,400
         $adjRes = $this->postJson('/api/bills/' . $billId . '/adjustments', [
@@ -233,5 +237,49 @@ class EdgeCasesAndSeederTest extends TestCase
         $this->assertEquals(6150.0, (float) $bills->json('data.0.total_payable'));
         $this->assertEquals(150.0, (float) $bills->json('data.1.other_charges'));
         $this->assertEquals(5950.0, (float) $bills->json('data.1.total_payable'));
+
+        // Edit previous month's meter reading BEFORE collecting payment -> resyncs unpaid bill automatically!
+        $reading1Id = $r1->json('data.id');
+        $bill1Id = $bills->json('data.0.id');
+        $editReadingRes = $this->putJson('/api/meters/readings/' . $reading1Id, [
+            'current_reading' => 220,
+            'rate_per_unit' => 9.0,
+            'maintenance_amount' => 400,
+        ])->assertStatus(200);
+        $this->assertEquals(120.0, (float) $editReadingRes->json('data.reading.units_consumed'));
+        $this->assertEquals(1080.0, (float) $editReadingRes->json('data.reading.total_amount'));
+        // Synced bill: 5000 rent + 1080 electricity + 400 maintenance = 6480
+        $this->assertEquals(6480.0, (float) $editReadingRes->json('data.synced_bill.total_payable'));
+        $this->assertEquals(400.0, (float) $editReadingRes->json('data.synced_bill.other_charges'));
+
+        // Edit tenancy monthly_rent directly
+        $tenancy1Id = $bills->json('data.0.tenancy_id');
+        $this->putJson('/api/tenancies/' . $tenancy1Id, [
+            'monthly_rent' => 5200,
+            'remarks' => 'Updated rent',
+        ])->assertStatus(200)
+            ->assertJsonPath('data.monthly_rent', 5200);
+
+        // Collect partial payment -> then meter reading edit & direct bill edit must be blocked (422), while payment edit works
+        $payRes = $this->postJson('/api/payments', [
+            'tenant_id' => $tenant1->json('data.id'),
+            'monthly_bill_id' => $bill1Id,
+            'payment_date' => '2026-02-05',
+            'amount' => 3000,
+            'category' => 'both',
+            'payment_mode' => 'cash',
+        ])->assertStatus(201);
+        $payId = $payRes->json('data.payment.id');
+
+        $this->putJson('/api/meters/readings/' . $reading1Id, ['current_reading' => 225])->assertStatus(422);
+        $this->putJson('/api/bills/' . $bill1Id, ['rent_amount' => 4800])->assertStatus(422);
+
+        // Edit payment amount from 3000 -> 3480 -> bill balance updates from 3480 -> 3000
+        $editPayRes = $this->putJson('/api/payments/' . $payId, [
+            'amount' => 3480,
+            'payment_mode' => 'upi',
+            'transaction_reference' => 'UPI-EDIT-1',
+        ])->assertStatus(200);
+        $this->assertEquals(3000.0, (float) $editPayRes->json('data.payment.monthly_bill.remaining_balance'));
     }
 }

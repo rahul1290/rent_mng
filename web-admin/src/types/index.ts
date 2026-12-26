@@ -131,6 +131,7 @@ export interface MeterReading {
   maintenance_amount?: number;
   status: string;
   is_high_consumption: boolean;
+  has_paid_bill?: boolean;
   remarks?: string | null;
   meter?: ElectricityMeter;
   room?: Room;

@@ -49,15 +49,15 @@ class _PropertiesScreenState extends ConsumerState<PropertiesScreen> {
     }
   }
 
-  Future<void> _openAddPropertyDialog() async {
-    final nameCtrl = TextEditingController();
-    final rateCtrl = TextEditingController(text: '8');
-    final cityCtrl = TextEditingController();
+  Future<void> _openPropertyDialog({Map<String, dynamic>? existing}) async {
+    final nameCtrl = TextEditingController(text: existing?['name']?.toString() ?? '');
+    final rateCtrl = TextEditingController(text: existing?['default_electricity_rate']?.toString() ?? '8');
+    final cityCtrl = TextEditingController(text: existing?['city']?.toString() ?? '');
 
     final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Add Property'),
+        title: Text(existing != null ? 'Edit Property' : 'Add Property'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -77,11 +77,16 @@ class _PropertiesScreenState extends ConsumerState<PropertiesScreen> {
           FilledButton(
             onPressed: () async {
               if (nameCtrl.text.trim().isEmpty) return;
-              await ref.read(apiClientProvider).post('/properties', data: {
+              final payload = {
                 'name': nameCtrl.text.trim(),
                 'city': cityCtrl.text.trim().isEmpty ? null : cityCtrl.text.trim(),
                 'default_electricity_rate': double.tryParse(rateCtrl.text) ?? 8.0,
-              });
+              };
+              if (existing != null) {
+                await ref.read(apiClientProvider).put('/properties/${existing['id']}', data: payload);
+              } else {
+                await ref.read(apiClientProvider).post('/properties', data: payload);
+              }
               if (ctx.mounted) Navigator.pop(ctx, true);
             },
             child: const Text('Save'),
@@ -207,7 +212,7 @@ class _PropertiesScreenState extends ConsumerState<PropertiesScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Properties & Rates')),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: _openAddPropertyDialog,
+        onPressed: () => _openPropertyDialog(),
         backgroundColor: AppTheme.primaryIndigo,
         foregroundColor: Colors.white,
         icon: const Icon(Icons.add_business),
@@ -242,10 +247,22 @@ class _PropertiesScreenState extends ConsumerState<PropertiesScreen> {
                           Text('Rooms: ${p['rooms_count'] ?? 0} (${p['occupied_rooms_count'] ?? 0} occupied)',
                               style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
                           const SizedBox(height: 10),
-                          OutlinedButton.icon(
-                            onPressed: () => _openMonthlyRateDialog(p),
-                            icon: const Icon(Icons.bolt, size: 18, color: AppTheme.partialOrange),
-                            label: const Text('Set Month-wise Electricity Rate'),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: () => _openMonthlyRateDialog(p),
+                                  icon: const Icon(Icons.bolt, size: 18, color: AppTheme.partialOrange),
+                                  label: const Text('Set Month-wise Electricity Rate'),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              IconButton(
+                                tooltip: 'Edit Property',
+                                onPressed: () => _openPropertyDialog(existing: p),
+                                icon: const Icon(Icons.edit_outlined, color: AppTheme.primaryIndigo),
+                              ),
+                            ],
                           ),
                         ],
                       ),

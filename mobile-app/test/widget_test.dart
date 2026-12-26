@@ -56,7 +56,21 @@ class _FakeApiClient extends ApiClient {
         },
         'suggested_previous_reading': 1250,
         'applicable_rate': 8,
-        'readings': [],
+        'readings': [
+          {
+            'id': 50,
+            'billing_month': 1,
+            'billing_year': 2026,
+            'reading_date': '2026-01-31',
+            'previous_reading': 1150,
+            'current_reading': 1250,
+            'units_consumed': 100,
+            'rate_per_unit': 8,
+            'total_amount': 800,
+            'maintenance_amount': 0,
+            'has_paid_bill': false,
+          }
+        ],
       };
     }
     return [];
@@ -95,8 +109,12 @@ void main() {
     expect(find.text('Year *'), findsOneWidget);
     expect(find.text('Reading Date *'), findsOneWidget);
     expect(find.text('Previous: 1250'), findsOneWidget);
+    expect(find.text('Previous Reading *'), findsOneWidget);
     expect(find.text('Rate / Unit (₹) *'), findsOneWidget);
     expect(find.text('Maintenance (₹)'), findsOneWidget);
+    await tester.drag(find.byType(ListView), const Offset(0, -500));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Edit Reading'), findsOneWidget);
   });
 
   testWidgets('PropertiesScreen renders property list and Set Monthly Rate button', (WidgetTester tester) async {

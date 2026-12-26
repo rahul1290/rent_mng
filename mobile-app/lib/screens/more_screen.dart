@@ -32,6 +32,7 @@ class MoreScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 12),
           _MenuTile(icon: Icons.business, title: 'Properties & Monthly Rates', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PropertiesScreen()))),
+          _MenuTile(icon: Icons.swap_horiz, title: 'Tenancies (Assign / Move-Out / Edit)', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TenanciesScreen()))),
           _MenuTile(icon: Icons.login, title: 'Move-In (Assign Room)', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MoveInScreen()))),
           _MenuTile(icon: Icons.logout, title: 'Move-Out Tenant', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MoveOutScreen()))),
           _MenuTile(icon: Icons.speed, title: 'Meter Readings & History', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MeterReadingEntryScreen()))),
@@ -227,31 +228,119 @@ class _ElectricityRatesScreenState extends ConsumerState<ElectricityRatesScreen>
   @override
   void initState() {
     super.initState();
-    ref.read(apiClientProvider).get('/electricity-rates').then((data) {
-      if (!mounted) return;
-      setState(() {
-        _rates = (data as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
-        _loading = false;
-      });
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    final data = await ref.read(apiClientProvider).get('/electricity-rates');
+    if (!mounted) return;
+    setState(() {
+      _rates = (data as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      _loading = false;
     });
+  }
+
+  Future<void> _openRateDialog({Map<String, dynamic>? existing}) async {
+    final rateCtrl = TextEditingController(text: existing?['rate_per_unit']?.toString() ?? '8.5');
+    final fromCtrl = TextEditingController(
+      text: existing != null
+          ? Formatters.shortDate(existing['effective_from']?.toString())
+          : DateTime.now().toIso8601String().substring(0, 10),
+    );
+    final toCtrl = TextEditingController(
+      text: existing?['effective_to'] != null ? Formatters.shortDate(existing!['effective_to']?.toString()) : '',
+    );
+    final notesCtrl = TextEditingController(text: existing?['notes']?.toString() ?? '');
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(existing != null ? 'Edit Tariff Rate' : 'Add Tariff Rate'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: rateCtrl, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Rate / Unit (₹) *')),
+              const SizedBox(height: 8),
+              TextField(controller: fromCtrl, decoration: const InputDecoration(labelText: 'Effective From (YYYY-MM-DD) *')),
+              const SizedBox(height: 8),
+              TextField(controller: toCtrl, decoration: const InputDecoration(labelText: 'Effective To (optional)')),
+              const SizedBox(height: 8),
+              TextField(controller: notesCtrl, decoration: const InputDecoration(labelText: 'Notes')),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () async {
+              final payload = {
+                'rate_per_unit': double.parse(rateCtrl.text),
+                'effective_from': fromCtrl.text.trim(),
+                'effective_to': toCtrl.text.trim().isEmpty ? null : toCtrl.text.trim(),
+                'notes': notesCtrl.text.trim().isEmpty ? null : notesCtrl.text.trim(),
+              };
+              if (existing != null) {
+                await ref.read(apiClientProvider).put('/electricity-rates/${existing['id']}', data: payload);
+              } else {
+                await ref.read(apiClientProvider).post('/electricity-rates', data: payload);
+              }
+              if (ctx.mounted) Navigator.pop(ctx, true);
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (saved == true) await _load();
+  }
+
+  Future<void> _deleteRate(int id) async {
+    await ref.read(apiClientProvider).delete('/electricity-rates/$id');
+    await _load();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Electricity Tariffs')),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _openRateDialog(),
+        backgroundColor: AppTheme.primaryIndigo,
+        foregroundColor: Colors.white,
+        icon: const Icon(Icons.add),
+        label: const Text('Add Rate'),
+      ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView.builder(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 80),
               itemCount: _rates.length,
               itemBuilder: (_, i) {
                 final r = _rates[i];
+                final scope = r['room']?['room_number'] != null
+                    ? 'Room ${r['room']['room_number']}'
+                    : (r['property']?['name'] ?? 'All Rooms');
                 return Card(
                   child: ListTile(
-                    title: Text('${Formatters.currency(r['rate_per_unit'])} / unit', style: const TextStyle(fontWeight: FontWeight.bold)),
+                    title: Text('${Formatters.currency(r['rate_per_unit'])} / unit ($scope)', style: const TextStyle(fontWeight: FontWeight.bold)),
                     subtitle: Text('Effective from ${Formatters.shortDate(r['effective_from']?.toString())}'),
-                    trailing: Text(r['room']?['room_number'] != null ? 'Room ${r['room']['room_number']}' : 'All Rooms'),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'Edit Rate',
+                          icon: const Icon(Icons.edit_outlined, size: 20, color: AppTheme.primaryIndigo),
+                          onPressed: () => _openRateDialog(existing: r),
+                        ),
+                        IconButton(
+                          tooltip: 'Delete Rate',
+                          icon: const Icon(Icons.delete_outline, size: 20, color: AppTheme.pendingRed),
+                          onPressed: () => _deleteRate(r['id'] as int),
+                        ),
+                      ],
+                    ),
                   ),
                 );
               },

@@ -155,4 +155,65 @@ class TenancyService
             return $lockedTenancy->fresh(['room', 'tenant', 'meterReadings']);
         });
     }
+
+    /**
+     * Edit an existing tenancy record (dates, rent, deposit, meter readings, remarks).
+     */
+    public function updateTenancy(Tenancy $tenancy, array $data, int $ownerId): Tenancy
+    {
+        return DB::transaction(function () use ($tenancy, $data, $ownerId) {
+            $locked = Tenancy::where('id', $tenancy->id)->lockForUpdate()->firstOrFail();
+            $old = $locked->toArray();
+
+            $moveInDate = isset($data['move_in_date'])
+                ? Carbon::parse($data['move_in_date'])->toDateString()
+                : $locked->move_in_date->toDateString();
+
+            $moveOutDate = array_key_exists('move_out_date', $data)
+                ? ($data['move_out_date'] ? Carbon::parse($data['move_out_date'])->toDateString() : null)
+                : ($locked->move_out_date ? $locked->move_out_date->toDateString() : null);
+
+            if ($moveOutDate !== null && $moveOutDate < $moveInDate) {
+                throw new DomainException('Move-out date cannot be earlier than move-in date.');
+            }
+
+            $openingReading = array_key_exists('opening_meter_reading', $data) && $data['opening_meter_reading'] !== null
+                ? round((float) $data['opening_meter_reading'], 2)
+                : round((float) $locked->opening_meter_reading, 2);
+
+            $closingReading = array_key_exists('closing_meter_reading', $data)
+                ? ($data['closing_meter_reading'] !== null ? round((float) $data['closing_meter_reading'], 2) : null)
+                : ($locked->closing_meter_reading !== null ? round((float) $locked->closing_meter_reading, 2) : null);
+
+            if ($closingReading !== null && $closingReading < $openingReading) {
+                throw new DomainException('Closing meter reading cannot be less than opening meter reading.');
+            }
+
+            $locked->update([
+                'move_in_date' => $moveInDate,
+                'move_out_date' => $moveOutDate,
+                'monthly_rent' => isset($data['monthly_rent']) ? round((float) $data['monthly_rent'], 2) : $locked->monthly_rent,
+                'security_deposit' => array_key_exists('security_deposit', $data) ? round((float) ($data['security_deposit'] ?? 0), 2) : $locked->security_deposit,
+                'opening_meter_reading' => $openingReading,
+                'closing_meter_reading' => $closingReading,
+                'proration_enabled' => array_key_exists('proration_enabled', $data) ? (bool) $data['proration_enabled'] : $locked->proration_enabled,
+                'remarks' => array_key_exists('remarks', $data) ? $data['remarks'] : $locked->remarks,
+            ]);
+
+            if (array_key_exists('opening_meter_reading', $data) && $data['opening_meter_reading'] !== null) {
+                $openingRow = $locked->meterReadings()->where('reading_type', 'opening')->first();
+                if ($openingRow) {
+                    $openingRow->update([
+                        'previous_reading' => $openingReading,
+                        'current_reading' => $openingReading,
+                        'reading_date' => $moveInDate,
+                    ]);
+                }
+            }
+
+            $this->auditService->log('tenancy.updated', Tenancy::class, $locked->id, $old, $locked->fresh()->toArray(), null, $ownerId);
+
+            return $locked->fresh(['property:id,name', 'room:id,room_number,floor_number', 'tenant:id,full_name,mobile,aadhaar_last4', 'meterReadings']);
+        });
+    }
 }

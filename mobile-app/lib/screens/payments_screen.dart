@@ -43,6 +43,96 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
+  Future<void> _openEditPaymentDialog(Map<String, dynamic> p) async {
+    final amountCtrl = TextEditingController(text: p['amount']?.toString() ?? '');
+    final dateCtrl = TextEditingController(text: Formatters.shortDate(p['payment_date']?.toString()));
+    final refCtrl = TextEditingController(text: p['transaction_reference']?.toString() ?? '');
+    final remCtrl = TextEditingController(text: p['remarks']?.toString() ?? '');
+    String cat = (p['category'] ?? 'both').toString();
+    String mode = (p['payment_mode'] ?? 'upi').toString();
+    String? dialogError;
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text('Edit ${p['receipt_number']}'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (dialogError != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(dialogError!, style: const TextStyle(color: AppTheme.pendingRed, fontSize: 12)),
+                  ),
+                TextField(controller: amountCtrl, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Amount (₹) *')),
+                const SizedBox(height: 8),
+                TextField(controller: dateCtrl, decoration: const InputDecoration(labelText: 'Date (YYYY-MM-DD) *')),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: cat,
+                  decoration: const InputDecoration(labelText: 'Category'),
+                  items: const [
+                    DropdownMenuItem(value: 'both', child: Text('Rent & Electricity')),
+                    DropdownMenuItem(value: 'rent', child: Text('Rent Only')),
+                    DropdownMenuItem(value: 'electricity', child: Text('Electricity Only')),
+                    DropdownMenuItem(value: 'advance', child: Text('Advance Deposit')),
+                    DropdownMenuItem(value: 'other', child: Text('Other Charges')),
+                  ],
+                  onChanged: (v) => setDialogState(() => cat = v ?? cat),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: mode,
+                  decoration: const InputDecoration(labelText: 'Mode'),
+                  items: const [
+                    DropdownMenuItem(value: 'upi', child: Text('UPI')),
+                    DropdownMenuItem(value: 'cash', child: Text('Cash')),
+                    DropdownMenuItem(value: 'bank_transfer', child: Text('Bank Transfer')),
+                    DropdownMenuItem(value: 'other', child: Text('Other')),
+                  ],
+                  onChanged: (v) => setDialogState(() => mode = v ?? mode),
+                ),
+                const SizedBox(height: 8),
+                TextField(controller: refCtrl, decoration: const InputDecoration(labelText: 'Transaction Reference')),
+                const SizedBox(height: 8),
+                TextField(controller: remCtrl, decoration: const InputDecoration(labelText: 'Remarks')),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () async {
+                try {
+                  await ref.read(apiClientProvider).put('/payments/${p['id']}', data: {
+                    'amount': double.parse(amountCtrl.text),
+                    'payment_date': dateCtrl.text.trim(),
+                    'category': cat,
+                    'payment_mode': mode,
+                    'transaction_reference': refCtrl.text.trim().isEmpty ? null : refCtrl.text.trim(),
+                    'remarks': remCtrl.text.trim().isEmpty ? null : remCtrl.text.trim(),
+                  });
+                  if (ctx.mounted) Navigator.pop(ctx, true);
+                } catch (e) {
+                  setDialogState(() => dialogError = e.toString());
+                }
+              },
+              child: const Text('Update'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (saved == true) {
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Payment updated!')));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -65,6 +155,7 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
                     itemCount: _payments.length,
                     itemBuilder: (_, i) {
                       final p = _payments[i];
+                      final isReversed = p['is_reversed'] == true;
                       return Card(
                         margin: const EdgeInsets.only(bottom: 10),
                         child: ListTile(
@@ -73,17 +164,23 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
                             style: const TextStyle(fontWeight: FontWeight.bold),
                           ),
                           subtitle: Text(
-                            '${Formatters.shortDate(p['payment_date']?.toString())} • ${p['category']} (${p['payment_mode']})',
+                            '${Formatters.shortDate(p['payment_date']?.toString())} • ${p['category']} (${p['payment_mode']})${isReversed ? ' • Reversed' : ''}',
                           ),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(Formatters.currency(p['amount']), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                              if (!(p['is_reversed'] == true))
+                              if (!isReversed && ((p['amount'] as num?) ?? 0) > 0) ...[
+                                IconButton(
+                                  tooltip: 'Edit Payment',
+                                  icon: const Icon(Icons.edit_outlined, size: 20, color: AppTheme.primaryIndigo),
+                                  onPressed: () => _openEditPaymentDialog(p),
+                                ),
                                 IconButton(
                                   icon: const Icon(Icons.chat_outlined, color: AppTheme.paidGreen),
                                   onPressed: () => _sendWhatsApp(p['id'] as int),
                                 ),
+                              ],
                             ],
                           ),
                         ),

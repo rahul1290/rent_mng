@@ -189,6 +189,8 @@ class RoomController extends Controller
             'monthly_rent' => 'sometimes|required|numeric|min:0',
             'default_electricity_rate' => 'nullable|numeric|min:0',
             'status' => 'sometimes|in:occupied,vacant,maintenance,archived',
+            'meter_number' => 'nullable|string|max:100',
+            'initial_reading' => 'nullable|numeric|min:0',
         ]);
 
         if (isset($validated['status']) && $validated['status'] === 'occupied' && !$room->activeTenancy()->exists()) {
@@ -200,7 +202,25 @@ class RoomController extends Controller
         }
 
         $old = $room->toArray();
-        $room->update($validated);
+        $roomFields = collect($validated)->except(['meter_number', 'initial_reading'])->all();
+        $room->update($roomFields);
+
+        if (array_key_exists('meter_number', $validated) || array_key_exists('initial_reading', $validated)) {
+            $meter = $room->activeMeter()->first();
+            if ($meter) {
+                $meterUpdates = [];
+                if (!empty($validated['meter_number'])) {
+                    $meterUpdates['meter_number'] = $validated['meter_number'];
+                }
+                if (array_key_exists('initial_reading', $validated) && $validated['initial_reading'] !== null) {
+                    $meterUpdates['initial_reading'] = $validated['initial_reading'];
+                }
+                if (!empty($meterUpdates)) {
+                    $meter->update($meterUpdates);
+                }
+            }
+        }
+
         $this->auditService->log('room.updated', Room::class, $room->id, $old, $room->fresh()->toArray(), null, $ownerId);
 
         return $this->successResponse($room->fresh(['property', 'activeTenancy.tenant', 'activeMeter']), 'Room updated successfully.');

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Download, IndianRupee, MessageCircle, RotateCcw, Search } from 'lucide-react';
+import { Download, Edit, IndianRupee, MessageCircle, RotateCcw, Search } from 'lucide-react';
 import { AppShell } from '@/components/AppShell';
 import { Modal } from '@/components/Modal';
 import { apiRequest, downloadAuthorizedFile, formatCurrency } from '@/services/api';
@@ -26,6 +26,14 @@ export default function PaymentsPage() {
 
   const [reverseTarget, setReverseTarget] = useState<Payment | null>(null);
   const [reverseReason, setReverseReason] = useState('');
+
+  const [editTarget, setEditTarget] = useState<Payment | null>(null);
+  const [editAmount, setEditAmount] = useState('');
+  const [editDate, setEditDate] = useState('');
+  const [editCategory, setEditCategory] = useState<'both' | 'rent' | 'electricity' | 'advance' | 'other'>('both');
+  const [editMode, setEditMode] = useState<'cash' | 'upi' | 'bank_transfer' | 'other'>('upi');
+  const [editRef, setEditRef] = useState('');
+  const [editRemarks, setEditRemarks] = useState('');
 
   async function load() {
     try {
@@ -101,6 +109,39 @@ export default function PaymentsPage() {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Reversal failed');
+    }
+  }
+
+  function openEditPayment(p: Payment) {
+    setEditTarget(p);
+    setEditAmount(String(p.amount));
+    setEditDate(p.payment_date?.slice(0, 10) || '');
+    setEditCategory((p.category as typeof editCategory) || 'both');
+    setEditMode((p.payment_mode as typeof editMode) || 'upi');
+    setEditRef(p.transaction_reference || '');
+    setEditRemarks(p.remarks || '');
+  }
+
+  async function handleEditPayment(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editTarget) return;
+    setError('');
+    try {
+      await apiRequest(`/payments/${editTarget.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          amount: Number(editAmount),
+          payment_date: editDate,
+          category: editCategory,
+          payment_mode: editMode,
+          transaction_reference: editRef || null,
+          remarks: editRemarks || null,
+        }),
+      });
+      setEditTarget(null);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update payment');
     }
   }
 
@@ -320,6 +361,14 @@ export default function PaymentsPage() {
                           <>
                             <button
                               type="button"
+                              onClick={() => openEditPayment(p)}
+                              title="Edit Payment"
+                              className="p-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200"
+                            >
+                              <Edit className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => openWhatsApp(p.id)}
                               title="Send WhatsApp Receipt"
                               className="p-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
@@ -367,6 +416,89 @@ export default function PaymentsPage() {
             </button>
             <button type="submit" className="px-4 py-2 rounded-xl bg-rose-600 text-white text-sm font-semibold">
               Confirm Reversal
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal open={Boolean(editTarget)} onClose={() => setEditTarget(null)} title={`Edit Payment ${editTarget?.receipt_number}`}>
+        <form onSubmit={handleEditPayment} className="space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Amount (₹) *</label>
+              <input
+                type="number"
+                step="0.01"
+                required
+                value={editAmount}
+                onChange={(e) => setEditAmount(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Date *</label>
+              <input
+                type="date"
+                required
+                value={editDate}
+                onChange={(e) => setEditDate(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Category</label>
+              <select
+                value={editCategory}
+                onChange={(e) => setEditCategory(e.target.value as typeof editCategory)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+              >
+                <option value="both">Rent &amp; Electricity</option>
+                <option value="rent">Rent Only</option>
+                <option value="electricity">Electricity Only</option>
+                <option value="advance">Advance Deposit</option>
+                <option value="other">Other Charges</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Mode</label>
+              <select
+                value={editMode}
+                onChange={(e) => setEditMode(e.target.value as typeof editMode)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+              >
+                <option value="upi">UPI</option>
+                <option value="cash">Cash</option>
+                <option value="bank_transfer">Bank Transfer</option>
+                <option value="other">Other</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">Transaction Reference</label>
+            <input
+              type="text"
+              value={editRef}
+              onChange={(e) => setEditRef(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">Remarks</label>
+            <input
+              type="text"
+              value={editRemarks}
+              onChange={(e) => setEditRemarks(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setEditTarget(null)} className="px-4 py-2 rounded-xl border text-sm">
+              Cancel
+            </button>
+            <button type="submit" className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-semibold">
+              Save Payment Changes
             </button>
           </div>
         </form>

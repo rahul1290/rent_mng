@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Plus, Zap } from 'lucide-react';
+import { Edit, Plus, Trash2, Zap } from 'lucide-react';
 import { AppShell } from '@/components/AppShell';
 import { apiRequest, formatCurrency } from '@/services/api';
 import type { ElectricityRate, Property, Room } from '@/types';
@@ -16,6 +16,7 @@ export default function ElectricityRatesPage() {
   const [effectiveFrom, setEffectiveFrom] = useState(new Date().toISOString().slice(0, 10));
   const [effectiveTo, setEffectiveTo] = useState('');
   const [notes, setNotes] = useState('');
+  const [editingRateId, setEditingRateId] = useState<number | null>(null);
   const [error, setError] = useState('');
 
   async function load() {
@@ -37,12 +38,33 @@ export default function ElectricityRatesPage() {
     load();
   }, []);
 
+  function startEdit(r: ElectricityRate) {
+    setEditingRateId(r.id);
+    setPropertyId(r.property_id ? String(r.property_id) : '');
+    setRoomId(r.room_id ? String(r.room_id) : '');
+    setRatePerUnit(String(r.rate_per_unit));
+    setEffectiveFrom(r.effective_from?.slice(0, 10) || '');
+    setEffectiveTo(r.effective_to ? r.effective_to.slice(0, 10) : '');
+    setNotes(r.notes || '');
+  }
+
+  function resetForm() {
+    setEditingRateId(null);
+    setPropertyId('');
+    setRoomId('');
+    setRatePerUnit('8.5');
+    setEffectiveFrom(new Date().toISOString().slice(0, 10));
+    setEffectiveTo('');
+    setNotes('');
+  }
+
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     setError('');
     try {
-      await apiRequest('/electricity-rates', {
-        method: 'POST',
+      const url = editingRateId ? `/electricity-rates/${editingRateId}` : '/electricity-rates';
+      await apiRequest(url, {
+        method: editingRateId ? 'PUT' : 'POST',
         body: JSON.stringify({
           property_id: propertyId ? Number(propertyId) : null,
           room_id: roomId ? Number(roomId) : null,
@@ -52,10 +74,22 @@ export default function ElectricityRatesPage() {
           notes: notes || null,
         }),
       });
-      setNotes('');
+      resetForm();
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save tariff');
+    }
+  }
+
+  async function handleDelete(id: number) {
+    if (!confirm('Delete this electricity rate entry? Historical bills keep their snapshot rate.')) return;
+    setError('');
+    try {
+      await apiRequest(`/electricity-rates/${id}`, { method: 'DELETE' });
+      if (editingRateId === id) resetForm();
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete tariff');
     }
   }
 
@@ -77,8 +111,15 @@ export default function ElectricityRatesPage() {
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <form onSubmit={handleSave} className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-4">
-            <div className="flex items-center gap-2 font-semibold text-slate-900">
-              <Zap className="w-5 h-5 text-amber-500" /> Add Tariff Revision
+            <div className="flex items-center justify-between font-semibold text-slate-900">
+              <span className="inline-flex items-center gap-2">
+                <Zap className="w-5 h-5 text-amber-500" /> {editingRateId ? 'Edit Tariff Revision' : 'Add Tariff Revision'}
+              </span>
+              {editingRateId && (
+                <button type="button" onClick={resetForm} className="text-xs text-slate-500 hover:text-slate-800">
+                  Cancel Edit
+                </button>
+              )}
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">Property (Optional)</label>
@@ -151,7 +192,7 @@ export default function ElectricityRatesPage() {
               type="submit"
               className="w-full py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 inline-flex items-center justify-center gap-2"
             >
-              <Plus className="w-4 h-4" /> Save Tariff
+              <Plus className="w-4 h-4" /> {editingRateId ? 'Update Tariff' : 'Save Tariff'}
             </button>
           </form>
 
@@ -167,6 +208,7 @@ export default function ElectricityRatesPage() {
                   <th className="px-4 py-3">Effective From</th>
                   <th className="px-4 py-3">Effective To</th>
                   <th className="px-4 py-3">Notes</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -179,6 +221,24 @@ export default function ElectricityRatesPage() {
                     <td className="px-4 py-3">{r.effective_from?.slice(0, 10)}</td>
                     <td className="px-4 py-3">{r.effective_to ? r.effective_to.slice(0, 10) : 'Ongoing'}</td>
                     <td className="px-4 py-3 text-slate-500">{r.notes || '-'}</td>
+                    <td className="px-4 py-3 text-right space-x-1 whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => startEdit(r)}
+                        title="Edit Tariff"
+                        className="p-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200"
+                      >
+                        <Edit className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(r.id)}
+                        title="Delete Tariff"
+                        className="p-1.5 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>

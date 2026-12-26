@@ -26,6 +26,7 @@ class _MeterReadingEntryScreenState extends ConsumerState<MeterReadingEntryScree
   int? _meterId;
   Map<String, dynamic>? _meterDetail;
   Map<String, dynamic>? _preview;
+  final _prevCtrl = TextEditingController();
   final _currCtrl = TextEditingController();
   final _rateCtrl = TextEditingController();
   final _maintCtrl = TextEditingController(text: '0');
@@ -45,6 +46,7 @@ class _MeterReadingEntryScreenState extends ConsumerState<MeterReadingEntryScree
 
   @override
   void dispose() {
+    _prevCtrl.dispose();
     _currCtrl.dispose();
     _rateCtrl.dispose();
     _maintCtrl.dispose();
@@ -116,6 +118,7 @@ class _MeterReadingEntryScreenState extends ConsumerState<MeterReadingEntryScree
       final map = Map<String, dynamic>.from(data as Map);
       setState(() {
         _meterDetail = map;
+        _prevCtrl.text = (map['suggested_previous_reading'] ?? '0').toString();
         _rateCtrl.text = (map['applicable_rate'] ?? '').toString();
         _preview = null;
         _currCtrl.clear();
@@ -147,6 +150,7 @@ class _MeterReadingEntryScreenState extends ConsumerState<MeterReadingEntryScree
     setState(() => _error = null);
     try {
       final res = await ref.read(apiClientProvider).post('/meters/$_meterId/readings/preview', data: {
+        'previous_reading': double.tryParse(_prevCtrl.text),
         'current_reading': double.parse(_currCtrl.text),
         'reading_date': _readingDateStr,
         'billing_month': _month,
@@ -175,6 +179,7 @@ class _MeterReadingEntryScreenState extends ConsumerState<MeterReadingEntryScree
         'reading_date': _readingDateStr,
         'billing_month': _month,
         'billing_year': _year,
+        'previous_reading': double.tryParse(_prevCtrl.text),
         'current_reading': double.parse(_currCtrl.text),
         'rate_per_unit': double.tryParse(_rateCtrl.text),
         'maintenance_amount': double.tryParse(_maintCtrl.text) ?? 0,
@@ -196,6 +201,138 @@ class _MeterReadingEntryScreenState extends ConsumerState<MeterReadingEntryScree
     } finally {
       if (mounted) {
         setState(() => _saving = false);
+      }
+    }
+  }
+
+  Future<void> _openEditReadingDialog(Map<String, dynamic> r) async {
+    int editMonth = (r['billing_month'] as num?)?.toInt() ?? _month;
+    int editYear = (r['billing_year'] as num?)?.toInt() ?? _year;
+    final dateCtrl = TextEditingController(text: Formatters.shortDate(r['reading_date']?.toString()));
+    final prevCtrl = TextEditingController(text: r['previous_reading']?.toString() ?? '0');
+    final currCtrl = TextEditingController(text: r['current_reading']?.toString() ?? '0');
+    final rateCtrl = TextEditingController(text: r['rate_per_unit']?.toString() ?? '8');
+    final maintCtrl = TextEditingController(text: (r['maintenance_amount'] ?? 0).toString());
+    final remarksCtrl = TextEditingController(text: r['remarks']?.toString() ?? '');
+    String? dialogError;
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text('Edit Reading (${r['billing_month']}/${r['billing_year']})'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (dialogError != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(dialogError!, style: const TextStyle(color: AppTheme.pendingRed, fontSize: 12)),
+                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<int>(
+                        initialValue: editMonth,
+                        decoration: const InputDecoration(labelText: 'Month'),
+                        items: List.generate(12, (i) => DropdownMenuItem(value: i + 1, child: Text(_monthNames[i]))),
+                        onChanged: (v) => setDialogState(() => editMonth = v ?? editMonth),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: DropdownButtonFormField<int>(
+                        initialValue: editYear,
+                        decoration: const InputDecoration(labelText: 'Year'),
+                        items: [2024, 2025, 2026, 2027, 2028]
+                            .map((y) => DropdownMenuItem(value: y, child: Text('$y')))
+                            .toList(),
+                        onChanged: (v) => setDialogState(() => editYear = v ?? editYear),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TextField(controller: dateCtrl, decoration: const InputDecoration(labelText: 'Reading Date (YYYY-MM-DD)')),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: prevCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: const InputDecoration(labelText: 'Previous *'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: currCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: const InputDecoration(labelText: 'Current *'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: rateCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: const InputDecoration(labelText: 'Rate / Unit (₹)'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: maintCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: const InputDecoration(labelText: 'Maintenance (₹)'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TextField(controller: remarksCtrl, decoration: const InputDecoration(labelText: 'Remarks')),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () async {
+                try {
+                  await ref.read(apiClientProvider).put('/meters/readings/${r['id']}', data: {
+                    'reading_date': dateCtrl.text.trim(),
+                    'billing_month': editMonth,
+                    'billing_year': editYear,
+                    'previous_reading': double.parse(prevCtrl.text),
+                    'current_reading': double.parse(currCtrl.text),
+                    'rate_per_unit': double.parse(rateCtrl.text),
+                    'maintenance_amount': double.tryParse(maintCtrl.text) ?? 0,
+                    'remarks': remarksCtrl.text.trim().isEmpty ? null : remarksCtrl.text.trim(),
+                  });
+                  if (ctx.mounted) Navigator.pop(ctx, true);
+                } catch (e) {
+                  setDialogState(() => dialogError = e.toString());
+                }
+              },
+              child: const Text('Update Reading'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (saved == true && _meterId != null) {
+      await _loadReadings(_meterId!);
+      await _loadMissingReadings();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Meter reading updated!')),
+        );
       }
     }
   }
@@ -345,14 +482,25 @@ class _MeterReadingEntryScreenState extends ConsumerState<MeterReadingEntryScree
             children: [
               Expanded(
                 child: TextField(
+                  controller: _prevCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'Previous Reading *'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
                   controller: _currCtrl,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   decoration: const InputDecoration(labelText: 'Current Reading *'),
                 ),
               ),
-              const SizedBox(width: 8),
-              OutlinedButton(onPressed: _previewReading, child: const Text('Preview')),
             ],
+          ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerRight,
+            child: OutlinedButton(onPressed: _previewReading, child: const Text('Preview Charges')),
           ),
           const SizedBox(height: 12),
           Row(
@@ -407,11 +555,23 @@ class _MeterReadingEntryScreenState extends ConsumerState<MeterReadingEntryScree
           ...history.map((r) {
             final item = Map<String, dynamic>.from(r as Map);
             final maint = (item['maintenance_amount'] as num?) ?? 0;
+            final isPaidLocked = item['has_paid_bill'] == true;
             return Card(
               child: ListTile(
                 title: Text('${item['previous_reading']} → ${item['current_reading']} (${item['units_consumed']} u @ ${Formatters.currency(item['rate_per_unit'])})'),
                 subtitle: Text('${item['billing_month']}/${item['billing_year']} • ${Formatters.shortDate(item['reading_date']?.toString())}${maint > 0 ? ' • Maint ${Formatters.currency(maint)}' : ''}'),
-                trailing: Text(Formatters.currency(item['total_amount']), style: const TextStyle(fontWeight: FontWeight.bold)),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(Formatters.currency(item['total_amount']), style: const TextStyle(fontWeight: FontWeight.bold)),
+                    if (!isPaidLocked)
+                      IconButton(
+                        tooltip: 'Edit Reading',
+                        icon: const Icon(Icons.edit_outlined, size: 20, color: AppTheme.primaryIndigo),
+                        onPressed: () => _openEditReadingDialog(item),
+                      ),
+                  ],
+                ),
               ),
             );
           }),

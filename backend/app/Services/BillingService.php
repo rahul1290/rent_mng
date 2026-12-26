@@ -295,12 +295,16 @@ class BillingService
     }
 
     /**
-     * Edit a draft bill (forbidden once finalized).
+     * Edit a draft or finalized unpaid bill (blocked once cash payment has been collected).
      */
     public function updateDraftBill(MonthlyBill $bill, array $data, int $userId): MonthlyBill
     {
-        if ($bill->status !== 'draft') {
-            throw new DomainException('Finalized bills cannot be edited directly. Use bill adjustments instead.');
+        if ($bill->status === 'cancelled') {
+            throw new DomainException('Cancelled bills cannot be edited.');
+        }
+
+        if ((float) $bill->total_paid > 0.0) {
+            throw new DomainException('Cannot directly edit bill after payment is collected. Use credit/debit adjustments or reverse the payment first.');
         }
 
         return DB::transaction(function () use ($bill, $data, $userId) {
@@ -310,17 +314,27 @@ class BillingService
             $rent = isset($data['rent_amount']) ? round((float) $data['rent_amount'], 2) : (float) $locked->rent_amount;
             $electricity = isset($data['electricity_amount']) ? round((float) $data['electricity_amount'], 2) : (float) $locked->electricity_amount;
             $other = isset($data['other_charges']) ? round((float) $data['other_charges'], 2) : (float) $locked->other_charges;
+            $prevOut = isset($data['previous_outstanding']) ? round((float) $data['previous_outstanding'], 2) : (float) $locked->previous_outstanding;
 
-            $ownCharges = round($rent + $electricity + $other, 2);
-            $totalPayable = max(0.0, round($ownCharges + (float) $locked->previous_outstanding - (float) $locked->advance_adjusted - (float) $locked->credits_amount, 2));
+            $ownGross = round($rent + $electricity + $other, 2);
+            $ownNet = max(0.0, round($ownGross - (float) $locked->advance_adjusted - (float) $locked->credits_amount, 2));
+            $totalPayable = max(0.0, round($ownNet + $prevOut, 2));
+
+            $status = $locked->status === 'draft'
+                ? 'draft'
+                : ($ownNet <= 0.0 ? 'paid' : ((float) $locked->advance_adjusted > 0.0 ? 'partially_paid' : 'finalized'));
 
             $locked->update([
                 'rent_amount' => $rent,
                 'electricity_amount' => $electricity,
                 'other_charges' => $other,
+                'previous_outstanding' => $prevOut,
+                'electricity_units' => isset($data['electricity_units']) ? round((float) $data['electricity_units'], 2) : $locked->electricity_units,
+                'electricity_rate' => isset($data['electricity_rate']) ? round((float) $data['electricity_rate'], 2) : $locked->electricity_rate,
                 'total_payable' => $totalPayable,
-                'remaining_balance' => max(0.0, round($ownCharges - (float) $locked->advance_adjusted - (float) $locked->credits_amount, 2)),
-                'notes' => $data['notes'] ?? $locked->notes,
+                'remaining_balance' => $ownNet,
+                'status' => $status,
+                'notes' => array_key_exists('notes', $data) ? $data['notes'] : $locked->notes,
             ]);
 
             $locked->items()->whereIn('item_type', ['rent', 'electricity', 'other_charge'])->delete();
@@ -350,7 +364,7 @@ class BillingService
                 BillItem::create([
                     'bill_id' => $locked->id,
                     'item_type' => 'other_charge',
-                    'description' => 'Other Charges',
+                    'description' => 'Maintenance / Other Charges',
                     'quantity' => 1,
                     'unit_rate' => $other,
                     'amount' => $other,
@@ -358,7 +372,7 @@ class BillingService
                 ]);
             }
 
-            $this->auditService->log('bill.draft_updated', MonthlyBill::class, $locked->id, $old, $locked->fresh()->toArray(), null, $userId);
+            $this->auditService->log('bill.updated', MonthlyBill::class, $locked->id, $old, $locked->fresh()->toArray(), null, $userId);
 
             return $locked->fresh(['items', 'room', 'tenant']);
         });

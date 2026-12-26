@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Gauge, Plus, RefreshCw } from 'lucide-react';
+import { AlertTriangle, Edit, Gauge, Plus, RefreshCw } from 'lucide-react';
 import { AppShell } from '@/components/AppShell';
 import { Modal } from '@/components/Modal';
 import { apiRequest, formatCurrency } from '@/services/api';
@@ -27,10 +27,22 @@ export default function MeterReadingsPage() {
   const [error, setError] = useState('');
 
   const [readingDate, setReadingDate] = useState(now.toISOString().slice(0, 10));
+  const [previousReading, setPreviousReading] = useState('');
   const [currentReading, setCurrentReading] = useState('');
   const [ratePerUnit, setRatePerUnit] = useState('');
   const [maintenanceAmount, setMaintenanceAmount] = useState('0');
   const [remarks, setRemarks] = useState('');
+  const [message, setMessage] = useState('');
+
+  const [editReading, setEditReading] = useState<MeterReading | null>(null);
+  const [editMonth, setEditMonth] = useState(month);
+  const [editYear, setEditYear] = useState(year);
+  const [editReadingDate, setEditReadingDate] = useState('');
+  const [editPrev, setEditPrev] = useState('');
+  const [editCurr, setEditCurr] = useState('');
+  const [editRate, setEditRate] = useState('');
+  const [editMaint, setEditMaint] = useState('0');
+  const [editRemarks, setEditRemarks] = useState('');
   const [preview, setPreview] = useState<{
     previous_reading: number;
     current_reading: number;
@@ -83,6 +95,7 @@ export default function MeterReadingsPage() {
         `/meters/${id}/readings?reading_date=${readingDate}&month=${month}&year=${year}`
       );
       setDetail(res);
+      setPreviousReading(String(res.suggested_previous_reading));
       setRatePerUnit(String(res.applicable_rate));
       setPreview(null);
       setCurrentReading('');
@@ -110,6 +123,7 @@ export default function MeterReadingsPage() {
       const p = await apiRequest<typeof preview>(`/meters/${selectedMeterId}/readings/preview`, {
         method: 'POST',
         body: JSON.stringify({
+          previous_reading: previousReading !== '' ? Number(previousReading) : undefined,
           current_reading: Number(currentReading),
           reading_date: readingDate,
           billing_month: month,
@@ -129,6 +143,7 @@ export default function MeterReadingsPage() {
     e.preventDefault();
     if (!selectedMeterId || !currentReading) return;
     setError('');
+    setMessage('');
     try {
       await apiRequest(`/meters/${selectedMeterId}/readings`, {
         method: 'POST',
@@ -136,6 +151,7 @@ export default function MeterReadingsPage() {
           reading_date: readingDate,
           billing_month: month,
           billing_year: year,
+          previous_reading: previousReading !== '' ? Number(previousReading) : undefined,
           current_reading: Number(currentReading),
           rate_per_unit: ratePerUnit !== '' ? Number(ratePerUnit) : undefined,
           maintenance_amount: maintenanceAmount !== '' ? Number(maintenanceAmount) : 0,
@@ -144,10 +160,58 @@ export default function MeterReadingsPage() {
       });
       setRemarks('');
       setMaintenanceAmount('0');
+      setMessage('Meter reading saved.');
       await loadMeterDetail(selectedMeterId);
       await loadMeters();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save reading');
+    }
+  }
+
+  function openEditReading(r: MeterReading) {
+    setEditReading(r);
+    setEditMonth(r.billing_month);
+    setEditYear(r.billing_year);
+    setEditReadingDate(r.reading_date?.slice(0, 10) || '');
+    setEditPrev(String(r.previous_reading));
+    setEditCurr(String(r.current_reading));
+    setEditRate(String(r.rate_per_unit));
+    setEditMaint(String(r.maintenance_amount ?? 0));
+    setEditRemarks(r.remarks || '');
+  }
+
+  async function handleUpdateReading(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editReading) return;
+    setError('');
+    setMessage('');
+    try {
+      const res = await apiRequest<{ reading: MeterReading; synced_bill?: { bill_number: string; total_payable: number } | null }>(
+        `/meters/readings/${editReading.id}`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            reading_date: editReadingDate,
+            billing_month: Number(editMonth),
+            billing_year: Number(editYear),
+            previous_reading: Number(editPrev),
+            current_reading: Number(editCurr),
+            rate_per_unit: Number(editRate),
+            maintenance_amount: Number(editMaint || 0),
+            remarks: editRemarks || null,
+          }),
+        }
+      );
+      setEditReading(null);
+      setMessage(
+        res.synced_bill
+          ? `Meter reading updated and bill ${res.synced_bill.bill_number} recalculated (${formatCurrency(res.synced_bill.total_payable)}).`
+          : 'Meter reading updated successfully.'
+      );
+      await loadMeterDetail(selectedMeterId);
+      await loadMeters();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update meter reading');
     }
   }
 
@@ -249,6 +313,11 @@ export default function MeterReadingsPage() {
             {error}
           </div>
         )}
+        {message && (
+          <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm">
+            {message}
+          </div>
+        )}
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <form
@@ -344,26 +413,37 @@ export default function MeterReadingsPage() {
               />
             </div>
 
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Current Reading *</label>
-              <div className="flex gap-2">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">Previous Reading *</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  required
+                  value={previousReading}
+                  onChange={(e) => setPreviousReading(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">Current Reading *</label>
                 <input
                   type="number"
                   step="0.01"
                   required
                   value={currentReading}
                   onChange={(e) => setCurrentReading(e.target.value)}
-                  className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                 />
-                <button
-                  type="button"
-                  onClick={handlePreview}
-                  className="px-3 py-2 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 text-xs font-semibold"
-                >
-                  Preview
-                </button>
               </div>
             </div>
+            <button
+              type="button"
+              onClick={handlePreview}
+              className="w-full py-2 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 text-xs font-semibold"
+            >
+              Preview Units &amp; Charges
+            </button>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -455,12 +535,13 @@ export default function MeterReadingsPage() {
                     <th className="px-4 py-3 text-right">Units @ Rate</th>
                     <th className="px-4 py-3 text-right">Elec Amt</th>
                     <th className="px-4 py-3 text-right">Maint</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {!detail || detail.readings.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
+                      <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
                         No readings recorded for this meter yet.
                       </td>
                     </tr>
@@ -478,6 +559,21 @@ export default function MeterReadingsPage() {
                         </td>
                         <td className="px-4 py-3 text-right font-semibold">{formatCurrency(r.total_amount)}</td>
                         <td className="px-4 py-3 text-right text-slate-600">{formatCurrency(r.maintenance_amount ?? 0)}</td>
+                        <td className="px-4 py-3 text-right whitespace-nowrap">
+                          {r.has_paid_bill ? (
+                            <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">
+                              Paid
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => openEditReading(r)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-medium hover:bg-slate-200"
+                            >
+                              <Edit className="w-3.5 h-3.5" /> Edit
+                            </button>
+                          )}
+                        </td>
                       </tr>
                     ))
                   )}
@@ -607,6 +703,133 @@ export default function MeterReadingsPage() {
             </button>
             <button type="submit" className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-semibold">
               Record Event
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal open={Boolean(editReading)} onClose={() => setEditReading(null)} title={`Edit Meter Reading (${editMonth}/${editYear})`}>
+        <form onSubmit={handleUpdateReading} className="space-y-4">
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Month *</label>
+              <input
+                type="number"
+                min={1}
+                max={12}
+                required
+                value={editMonth}
+                onChange={(e) => setEditMonth(Number(e.target.value))}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Year *</label>
+              <input
+                type="number"
+                min={2020}
+                max={2100}
+                required
+                value={editYear}
+                onChange={(e) => setEditYear(Number(e.target.value))}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Reading Date *</label>
+              <input
+                type="date"
+                required
+                value={editReadingDate}
+                onChange={(e) => setEditReadingDate(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Previous Reading *</label>
+              <input
+                type="number"
+                step="0.01"
+                required
+                value={editPrev}
+                onChange={(e) => setEditPrev(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Current Reading *</label>
+              <input
+                type="number"
+                step="0.01"
+                required
+                value={editCurr}
+                onChange={(e) => setEditCurr(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Rate / Unit (₹) *</label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                required
+                value={editRate}
+                onChange={(e) => setEditRate(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Maintenance (₹)</label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                value={editMaint}
+                onChange={(e) => setEditMaint(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">Remarks</label>
+            <input
+              type="text"
+              value={editRemarks}
+              onChange={(e) => setEditRemarks(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
+            <div className="flex justify-between">
+              <span>Recalculated Units</span>
+              <span className="font-semibold">
+                {Math.max(0, (Number(editCurr || 0) - Number(editPrev || 0))).toFixed(2)} units
+              </span>
+            </div>
+            <div className="flex justify-between font-bold text-indigo-700">
+              <span>New Elec + Maint</span>
+              <span>
+                {formatCurrency(
+                  Math.max(0, Number(editCurr || 0) - Number(editPrev || 0)) * Number(editRate || 0) +
+                    Number(editMaint || 0)
+                )}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-500 pt-1">
+              If an unpaid bill already exists for this month, it will automatically be recalculated.
+            </p>
+          </div>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setEditReading(null)} className="px-4 py-2 rounded-xl border text-sm">
+              Cancel
+            </button>
+            <button type="submit" className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-semibold">
+              Update Meter Reading
             </button>
           </div>
         </form>

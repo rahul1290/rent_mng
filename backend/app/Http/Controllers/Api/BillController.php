@@ -121,12 +121,15 @@ class BillController extends Controller
             'rent_amount' => 'sometimes|numeric|min:0',
             'electricity_amount' => 'sometimes|numeric|min:0',
             'other_charges' => 'sometimes|numeric|min:0',
+            'previous_outstanding' => 'sometimes|numeric|min:0',
+            'electricity_units' => 'sometimes|numeric|min:0',
+            'electricity_rate' => 'sometimes|numeric|min:0',
             'notes' => 'nullable|string|max:1000',
         ]);
 
         $updated = $this->billingService->updateDraftBill($bill, $validated, $request->user()->id);
 
-        return $this->successResponse($updated, 'Draft bill updated.');
+        return $this->successResponse($updated, 'Bill updated successfully.');
     }
 
     public function finalize(Request $request, int $id): JsonResponse

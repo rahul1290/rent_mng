@@ -69,6 +69,71 @@ class _MonthlyBillsScreenState extends ConsumerState<MonthlyBillsScreen> {
     }
   }
 
+  Future<void> _openEditBillDialog(Map<String, dynamic> b) async {
+    final rentCtrl = TextEditingController(text: b['rent_amount']?.toString() ?? '0');
+    final elecCtrl = TextEditingController(text: b['electricity_amount']?.toString() ?? '0');
+    final otherCtrl = TextEditingController(text: b['other_charges']?.toString() ?? '0');
+    final prevOutCtrl = TextEditingController(text: b['previous_outstanding']?.toString() ?? '0');
+    final notesCtrl = TextEditingController(text: b['notes']?.toString() ?? '');
+    String? dialogError;
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text('Edit Bill ${b['bill_number']}'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (dialogError != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(dialogError!, style: const TextStyle(color: AppTheme.pendingRed, fontSize: 12)),
+                  ),
+                TextField(controller: rentCtrl, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Rent (₹) *')),
+                const SizedBox(height: 8),
+                TextField(controller: elecCtrl, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Electricity (₹) *')),
+                const SizedBox(height: 8),
+                TextField(controller: otherCtrl, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Maint / Other Charges (₹)')),
+                const SizedBox(height: 8),
+                TextField(controller: prevOutCtrl, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Previous Outstanding (₹)')),
+                const SizedBox(height: 8),
+                TextField(controller: notesCtrl, decoration: const InputDecoration(labelText: 'Notes')),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () async {
+                try {
+                  await ref.read(apiClientProvider).put('/bills/${b['id']}', data: {
+                    'rent_amount': double.parse(rentCtrl.text),
+                    'electricity_amount': double.parse(elecCtrl.text),
+                    'other_charges': double.tryParse(otherCtrl.text) ?? 0,
+                    'previous_outstanding': double.tryParse(prevOutCtrl.text) ?? 0,
+                    'notes': notesCtrl.text.trim().isEmpty ? null : notesCtrl.text.trim(),
+                  });
+                  if (ctx.mounted) Navigator.pop(ctx, true);
+                } catch (e) {
+                  setDialogState(() => dialogError = e.toString());
+                }
+              },
+              child: const Text('Save Bill'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (saved == true) {
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Bill updated!')));
+      }
+    }
+  }
+
   Future<void> _sendReminder(int billId) async {
     final data = await ref.read(apiClientProvider).get('/whatsapp/reminder/$billId') as Map<String, dynamic>;
     await launchUrl(Uri.parse(data['whatsapp_url'].toString()), mode: LaunchMode.externalApplication);
@@ -92,6 +157,40 @@ class _MonthlyBillsScreenState extends ConsumerState<MonthlyBillsScreen> {
           : ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<int>(
+                        initialValue: _month,
+                        decoration: const InputDecoration(labelText: 'Month'),
+                        items: List.generate(12, (i) => DropdownMenuItem(value: i + 1, child: Text('Month ${i + 1}'))),
+                        onChanged: (v) {
+                          if (v != null) {
+                            setState(() => _month = v);
+                            _load();
+                          }
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: DropdownButtonFormField<int>(
+                        initialValue: _year,
+                        decoration: const InputDecoration(labelText: 'Year'),
+                        items: [2024, 2025, 2026, 2027, 2028]
+                            .map((y) => DropdownMenuItem(value: y, child: Text('$y')))
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) {
+                            setState(() => _year = v);
+                            _load();
+                          }
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
                 if (_error != null)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 10),
@@ -104,17 +203,29 @@ class _MonthlyBillsScreenState extends ConsumerState<MonthlyBillsScreen> {
                   )
                 else
                   ..._bills.map((b) {
+                    final other = (b['other_charges'] as num?) ?? 0;
+                    final paid = (b['total_paid'] as num?) ?? 0;
+                    final canEdit = paid <= 0 && b['status'] != 'cancelled';
                     return Card(
                       margin: const EdgeInsets.only(bottom: 10),
                       child: ListTile(
                         title: Text('Room ${b['room']?['room_number']} • ${b['tenant']?['full_name']}', style: const TextStyle(fontWeight: FontWeight.bold)),
                         subtitle: Text(
-                          'Rent ${Formatters.currency(b['rent_amount'])} + Elec ${Formatters.currency(b['electricity_amount'])} | Due ${Formatters.currency(b['remaining_balance'])}',
+                          'Rent ${Formatters.currency(b['rent_amount'])} + Elec ${Formatters.currency(b['electricity_amount'])}'
+                          '${other > 0 ? ' + Maint ${Formatters.currency(other)}' : ''}\n'
+                          'Payable ${Formatters.currency(b['total_payable'])} | Due ${Formatters.currency(b['remaining_balance'])}',
                         ),
+                        isThreeLine: true,
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             StatusBadge(status: b['status'].toString()),
+                            if (canEdit)
+                              IconButton(
+                                tooltip: 'Edit Bill',
+                                icon: const Icon(Icons.edit_outlined, size: 20, color: AppTheme.primaryIndigo),
+                                onPressed: () => _openEditBillDialog(b),
+                              ),
                             if (((b['remaining_balance'] as num?) ?? 0) > 0)
                               IconButton(
                                 icon: const Icon(Icons.chat_outlined, color: AppTheme.paidGreen),

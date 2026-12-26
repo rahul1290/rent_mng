@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { CheckCircle, Download, FilePlus, MessageCircle, SlidersHorizontal } from 'lucide-react';
+import { CheckCircle, Download, Edit, FilePlus, MessageCircle, SlidersHorizontal } from 'lucide-react';
 import { AppShell } from '@/components/AppShell';
 import { Modal } from '@/components/Modal';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -40,6 +40,13 @@ export default function MonthlyBillsPage() {
   const [adjComponent, setAdjComponent] = useState<'rent' | 'electricity' | 'other'>('rent');
   const [adjAmount, setAdjAmount] = useState('');
   const [adjReason, setAdjReason] = useState('');
+
+  const [editTarget, setEditTarget] = useState<MonthlyBill | null>(null);
+  const [editRent, setEditRent] = useState('');
+  const [editElec, setEditElec] = useState('');
+  const [editOther, setEditOther] = useState('');
+  const [editPrevOut, setEditPrevOut] = useState('');
+  const [editNotes, setEditNotes] = useState('');
 
   async function loadBills() {
     try {
@@ -126,6 +133,38 @@ export default function MonthlyBillsPage() {
       await loadBills();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Adjustment failed');
+    }
+  }
+
+  function openEditBill(b: MonthlyBill) {
+    setEditTarget(b);
+    setEditRent(String(b.rent_amount));
+    setEditElec(String(b.electricity_amount));
+    setEditOther(String(b.other_charges));
+    setEditPrevOut(String(b.previous_outstanding));
+    setEditNotes(b.notes || '');
+  }
+
+  async function handleEditBill(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editTarget) return;
+    setError('');
+    try {
+      await apiRequest(`/bills/${editTarget.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          rent_amount: Number(editRent),
+          electricity_amount: Number(editElec),
+          other_charges: Number(editOther),
+          previous_outstanding: Number(editPrevOut),
+          notes: editNotes || null,
+        }),
+      });
+      setEditTarget(null);
+      setMessage('Bill updated successfully.');
+      await loadBills();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update bill');
     }
   }
 
@@ -228,6 +267,16 @@ export default function MonthlyBillsPage() {
                       </td>
                       <td className="px-4 py-3"><StatusBadge status={b.status} /></td>
                       <td className="px-4 py-3 text-right space-x-1.5 whitespace-nowrap">
+                        {b.total_paid <= 0 && b.status !== 'cancelled' && (
+                          <button
+                            type="button"
+                            onClick={() => openEditBill(b)}
+                            title="Edit Bill"
+                            className="p-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200"
+                          >
+                            <Edit className="w-4 h-4" />
+                          </button>
+                        )}
                         {b.status === 'draft' && (
                           <button
                             type="button"
@@ -388,6 +437,75 @@ export default function MonthlyBillsPage() {
             </button>
             <button type="submit" className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-semibold">
               Record Adjustment
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal open={Boolean(editTarget)} onClose={() => setEditTarget(null)} title={`Edit Bill – ${editTarget?.bill_number}`}>
+        <form onSubmit={handleEditBill} className="space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Rent (₹) *</label>
+              <input
+                type="number"
+                step="0.01"
+                required
+                value={editRent}
+                onChange={(e) => setEditRent(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Electricity (₹) *</label>
+              <input
+                type="number"
+                step="0.01"
+                required
+                value={editElec}
+                onChange={(e) => setEditElec(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Maint / Other (₹) *</label>
+              <input
+                type="number"
+                step="0.01"
+                required
+                value={editOther}
+                onChange={(e) => setEditOther(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Previous Outstanding (₹)</label>
+              <input
+                type="number"
+                step="0.01"
+                value={editPrevOut}
+                onChange={(e) => setEditPrevOut(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">Notes</label>
+            <input
+              type="text"
+              value={editNotes}
+              onChange={(e) => setEditNotes(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setEditTarget(null)} className="px-4 py-2 rounded-xl border text-sm">
+              Cancel
+            </button>
+            <button type="submit" className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-semibold">
+              Save Bill Changes
             </button>
           </div>
         </form>

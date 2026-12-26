@@ -100,4 +100,25 @@ class TenancyController extends Controller
 
         return $this->successResponse($updated, 'Tenant moved out and room marked vacant.');
     }
+
+    public function update(Request $request, int $id): JsonResponse
+    {
+        $ownerId = $request->user()->id;
+        $tenancy = Tenancy::where('owner_id', $ownerId)->findOrFail($id);
+
+        $validated = $request->validate([
+            'move_in_date' => 'sometimes|required|date',
+            'move_out_date' => 'nullable|date',
+            'monthly_rent' => 'sometimes|required|numeric|min:0',
+            'security_deposit' => 'nullable|numeric|min:0',
+            'opening_meter_reading' => 'nullable|numeric|min:0',
+            'closing_meter_reading' => 'nullable|numeric|min:0',
+            'proration_enabled' => 'nullable|boolean',
+            'remarks' => 'nullable|string|max:1000',
+        ]);
+
+        $updated = $this->tenancyService->updateTenancy($tenancy, $validated, $ownerId);
+
+        return $this->successResponse($updated, 'Tenancy updated successfully.');
+    }
 }

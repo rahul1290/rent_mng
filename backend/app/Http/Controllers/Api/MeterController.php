@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\ElectricityMeter;
 use App\Models\ElectricityRate;
 use App\Models\MeterEvent;
+use App\Models\MeterReading;
+use App\Models\MonthlyBill;
 use App\Models\Property;
 use App\Models\Room;
 use App\Services\DocumentService;
@@ -133,9 +135,24 @@ class MeterController extends Controller
 
         $readings = $meter->readings()
             ->with(['tenancy.tenant:id,full_name,mobile'])
+            ->orderByDesc('billing_year')
+            ->orderByDesc('billing_month')
             ->orderByDesc('reading_date')
             ->orderByDesc('id')
             ->get();
+
+        $paidBills = MonthlyBill::where('room_id', $meter->room_id)
+            ->where('total_paid', '>', 0)
+            ->get(['tenancy_id', 'billing_month', 'billing_year']);
+
+        $readings->transform(function ($r) use ($paidBills) {
+            $r->has_paid_bill = $paidBills->contains(function ($b) use ($r) {
+                return (int) $b->billing_month === (int) $r->billing_month
+                    && (int) $b->billing_year === (int) $r->billing_year
+                    && ($r->tenancy_id === null || (int) $b->tenancy_id === (int) $r->tenancy_id);
+            });
+            return $r;
+        });
 
         $lastReading = $this->electricityService->getLastApprovedReadingValue($meter);
         $billingMonth = $request->filled('month') ? (int) $request->input('month') : null;
@@ -219,6 +236,29 @@ class MeterController extends Controller
         $reading->load(['meter', 'room', 'tenancy.tenant']);
 
         return $this->successResponse($reading, 'Meter reading saved successfully.', 201);
+    }
+
+    public function updateReading(Request $request, int $id): JsonResponse
+    {
+        $ownerId = $request->user()->id;
+        $reading = MeterReading::whereHas('meter.property', function ($q) use ($ownerId) {
+            $q->where('owner_id', $ownerId);
+        })->findOrFail($id);
+
+        $validated = $request->validate([
+            'reading_date' => 'sometimes|required|date',
+            'billing_month' => 'sometimes|required|integer|min:1|max:12',
+            'billing_year' => 'sometimes|required|integer|min:2000|max:2100',
+            'previous_reading' => 'sometimes|required|numeric|min:0',
+            'current_reading' => 'sometimes|required|numeric|min:0',
+            'rate_per_unit' => 'sometimes|required|numeric|min:0',
+            'maintenance_amount' => 'nullable|numeric|min:0',
+            'remarks' => 'nullable|string|max:1000',
+        ]);
+
+        $result = $this->electricityService->updateReading($reading, $validated, $ownerId);
+
+        return $this->successResponse($result, 'Meter reading updated successfully.');
     }
 
     public function storeEvent(Request $request, int $id): JsonResponse
@@ -346,5 +386,43 @@ class MeterController extends Controller
         }
 
         return $this->successResponse($rate->load(['property:id,name', 'room:id,room_number']), 'Electricity rate saved successfully.', 201);
+    }
+
+    public function updateRate(Request $request, int $id): JsonResponse
+    {
+        $ownerId = $request->user()->id;
+        $rate = ElectricityRate::where('owner_id', $ownerId)->findOrFail($id);
+
+        $validated = $request->validate([
+            'property_id' => 'nullable|integer|exists:properties,id',
+            'room_id' => 'nullable|integer|exists:rooms,id',
+            'rate_per_unit' => 'sometimes|required|numeric|min:0',
+            'billing_month' => 'nullable|integer|min:1|max:12',
+            'billing_year' => 'nullable|integer|min:2000|max:2100',
+            'effective_from' => 'sometimes|required|date',
+            'effective_to' => 'nullable|date',
+            'notes' => 'nullable|string|max:500',
+        ]);
+
+        if (!empty($validated['property_id'])) {
+            Property::where('owner_id', $ownerId)->findOrFail($validated['property_id']);
+        }
+        if (!empty($validated['room_id'])) {
+            Room::whereHas('property', function ($q) use ($ownerId) {
+                $q->where('owner_id', $ownerId);
+            })->findOrFail($validated['room_id']);
+        }
+
+        $rate->update($validated);
+
+        return $this->successResponse($rate->fresh(['property:id,name', 'room:id,room_number']), 'Electricity rate updated successfully.');
+    }
+
+    public function deleteRate(Request $request, int $id): JsonResponse
+    {
+        $rate = ElectricityRate::where('owner_id', $request->user()->id)->findOrFail($id);
+        $rate->delete();
+
+        return $this->successResponse(null, 'Electricity rate deleted.');
     }
 }

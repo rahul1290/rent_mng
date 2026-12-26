@@ -123,6 +123,29 @@ class PaymentController extends Controller
         ], 'Payment details retrieved.');
     }
 
+    public function update(Request $request, int $id): JsonResponse
+    {
+        $ownerId = $request->user()->id;
+        $payment = Payment::where('owner_id', $ownerId)->findOrFail($id);
+
+        $validated = $request->validate([
+            'monthly_bill_id' => 'nullable|integer|exists:monthly_bills,id',
+            'billing_month' => 'nullable|integer|min:1|max:12',
+            'billing_year' => 'nullable|integer|min:2000|max:2100',
+            'payment_date' => 'sometimes|required|date',
+            'amount' => 'sometimes|required|numeric|gt:0',
+            'category' => 'sometimes|required|in:rent,electricity,both,advance,other',
+            'payment_mode' => 'sometimes|required|in:cash,upi,bank_transfer,other',
+            'transaction_reference' => 'nullable|string|max:100',
+            'remarks' => 'nullable|string|max:1000',
+        ]);
+
+        $result = $this->paymentService->updatePayment($payment, $validated, $ownerId);
+        $result['whatsapp'] = $this->whatsAppService->preparePaymentConfirmation($result['payment'], $ownerId);
+
+        return $this->successResponse($result, 'Payment updated successfully.');
+    }
+
     public function reverse(Request $request, int $id): JsonResponse
     {
         $ownerId = $request->user()->id;

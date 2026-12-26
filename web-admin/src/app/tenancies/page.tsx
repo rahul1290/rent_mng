@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { LogOut, UserPlus } from 'lucide-react';
+import { Edit, LogOut, UserPlus } from 'lucide-react';
 import { AppShell } from '@/components/AppShell';
 import { Modal } from '@/components/Modal';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -28,6 +28,16 @@ export default function TenanciesPage() {
   const [moveOutDate, setMoveOutDate] = useState(new Date().toISOString().slice(0, 10));
   const [closingReading, setClosingReading] = useState('');
   const [moveOutRemarks, setMoveOutRemarks] = useState('');
+
+  const [editTarget, setEditTarget] = useState<Tenancy | null>(null);
+  const [editMoveInDate, setEditMoveInDate] = useState('');
+  const [editMoveOutDate, setEditMoveOutDate] = useState('');
+  const [editRent, setEditRent] = useState('');
+  const [editDeposit, setEditDeposit] = useState('0');
+  const [editOpenReading, setEditOpenReading] = useState('');
+  const [editCloseReading, setEditCloseReading] = useState('');
+  const [editProration, setEditProration] = useState(false);
+  const [editRemarks, setEditRemarks] = useState('');
 
   async function load() {
     setLoading(true);
@@ -104,6 +114,43 @@ export default function TenanciesPage() {
     }
   }
 
+  function openEditTenancy(t: Tenancy) {
+    setEditTarget(t);
+    setEditMoveInDate(t.move_in_date?.slice(0, 10) || '');
+    setEditMoveOutDate(t.move_out_date ? t.move_out_date.slice(0, 10) : '');
+    setEditRent(String(t.monthly_rent));
+    setEditDeposit(String(t.security_deposit ?? 0));
+    setEditOpenReading(String(t.opening_meter_reading ?? 0));
+    setEditCloseReading(t.closing_meter_reading !== null && t.closing_meter_reading !== undefined ? String(t.closing_meter_reading) : '');
+    setEditProration(Boolean(t.proration_enabled));
+    setEditRemarks(t.remarks || '');
+  }
+
+  async function handleEditTenancy(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editTarget) return;
+    setError('');
+    try {
+      await apiRequest(`/tenancies/${editTarget.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          move_in_date: editMoveInDate,
+          move_out_date: editMoveOutDate || null,
+          monthly_rent: Number(editRent),
+          security_deposit: Number(editDeposit || 0),
+          opening_meter_reading: editOpenReading !== '' ? Number(editOpenReading) : undefined,
+          closing_meter_reading: editCloseReading !== '' ? Number(editCloseReading) : null,
+          proration_enabled: editProration,
+          remarks: editRemarks || null,
+        }),
+      });
+      setEditTarget(null);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update tenancy');
+    }
+  }
+
   return (
     <AppShell>
       <div className="space-y-6">
@@ -168,7 +215,14 @@ export default function TenanciesPage() {
                         {t.opening_meter_reading} → {t.closing_meter_reading ?? '-'}
                       </td>
                       <td className="px-6 py-3.5"><StatusBadge status={t.status} /></td>
-                      <td className="px-6 py-3.5 text-right">
+                      <td className="px-6 py-3.5 text-right space-x-1.5 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => openEditTenancy(t)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200"
+                        >
+                          <Edit className="w-3.5 h-3.5" /> Edit
+                        </button>
                         {t.status === 'active' && (
                           <button
                             type="button"
@@ -340,6 +394,108 @@ export default function TenanciesPage() {
             </button>
             <button type="submit" className="px-4 py-2 rounded-xl bg-amber-600 text-white text-sm font-semibold">
               Complete Move-Out
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Edit Tenancy Modal */}
+      <Modal
+        open={Boolean(editTarget)}
+        onClose={() => setEditTarget(null)}
+        title={`Edit Tenancy – Room ${editTarget?.room?.room_number} (${editTarget?.tenant?.full_name})`}
+      >
+        <form onSubmit={handleEditTenancy} className="space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Move-In Date *</label>
+              <input
+                type="date"
+                required
+                value={editMoveInDate}
+                onChange={(e) => setEditMoveInDate(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Move-Out Date</label>
+              <input
+                type="date"
+                value={editMoveOutDate}
+                onChange={(e) => setEditMoveOutDate(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Monthly Rent (₹) *</label>
+              <input
+                type="number"
+                step="0.01"
+                required
+                value={editRent}
+                onChange={(e) => setEditRent(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Security Deposit (₹)</label>
+              <input
+                type="number"
+                step="0.01"
+                value={editDeposit}
+                onChange={(e) => setEditDeposit(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Opening Meter Reading</label>
+              <input
+                type="number"
+                step="0.01"
+                value={editOpenReading}
+                onChange={(e) => setEditOpenReading(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Closing Meter Reading</label>
+              <input
+                type="number"
+                step="0.01"
+                value={editCloseReading}
+                onChange={(e) => setEditCloseReading(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+          <label className="flex items-center gap-2 text-sm text-slate-700">
+            <input
+              type="checkbox"
+              checked={editProration}
+              onChange={(e) => setEditProration(e.target.checked)}
+              className="rounded border-slate-300"
+            />
+            Enable rent proration
+          </label>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">Remarks</label>
+            <input
+              type="text"
+              value={editRemarks}
+              onChange={(e) => setEditRemarks(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setEditTarget(null)} className="px-4 py-2 rounded-xl border text-sm">
+              Cancel
+            </button>
+            <button type="submit" className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-semibold">
+              Save Changes
             </button>
           </div>
         </form>

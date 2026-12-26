@@ -67,6 +67,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/tenancies', [TenancyController::class, 'index']);
     Route::post('/tenancies', [TenancyController::class, 'store']);
     Route::get('/tenancies/{id}', [TenancyController::class, 'show']);
+    Route::put('/tenancies/{id}', [TenancyController::class, 'update']);
     Route::post('/tenancies/{id}/move-out', [TenancyController::class, 'moveOut']);
 
     // Electricity Meters, Readings & Rates
@@ -77,9 +78,12 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/meters/{id}/readings', [MeterController::class, 'readings']);
     Route::post('/meters/{id}/readings/preview', [MeterController::class, 'previewReading']);
     Route::post('/meters/{id}/readings', [MeterController::class, 'storeReading']);
+    Route::put('/meters/readings/{id}', [MeterController::class, 'updateReading']);
     Route::post('/meters/{id}/events', [MeterController::class, 'storeEvent']);
     Route::get('/electricity-rates', [MeterController::class, 'rates']);
     Route::post('/electricity-rates', [MeterController::class, 'storeRate']);
+    Route::put('/electricity-rates/{id}', [MeterController::class, 'updateRate']);
+    Route::delete('/electricity-rates/{id}', [MeterController::class, 'deleteRate']);
 
     // Monthly Billing
     Route::post('/bills/preview', [BillController::class, 'preview']);
@@ -95,6 +99,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/payments', [PaymentController::class, 'index']);
     Route::post('/payments', [PaymentController::class, 'store']);
     Route::get('/payments/{id}', [PaymentController::class, 'show']);
+    Route::put('/payments/{id}', [PaymentController::class, 'update']);
     Route::post('/payments/{id}/reverse', [PaymentController::class, 'reverse']);
     Route::get('/payments/{id}/receipt-pdf', [PaymentController::class, 'receiptPdf']);
 
