@@ -178,6 +178,7 @@ class BillingService
             $notes
         ) {
             $createdBills = [];
+            $skippedMessages = [];
 
             foreach ($tenancies as $tenancy) {
                 $existing = MonthlyBill::where('tenancy_id', $tenancy->id)
@@ -187,7 +188,8 @@ class BillingService
                     ->first();
 
                 if ($existing) {
-                    throw new DomainException('Bill already exists for Room ' . $tenancy->room->room_number . ' (' . $tenancy->tenant->full_name . ') for ' . $month . '/' . $year . '.');
+                    $skippedMessages[] = 'Bill already exists for Room ' . $tenancy->room->room_number . ' (' . $tenancy->tenant->full_name . ') for ' . $month . '/' . $year . '.';
+                    continue;
                 }
 
                 $rentInfo = $this->calculateRentForMonth($tenancy, $month, $year);
@@ -288,6 +290,13 @@ class BillingService
                 }
 
                 $createdBills[] = $bill->fresh(['items', 'room', 'tenant', 'tenancy']);
+            }
+
+            if (empty($createdBills)) {
+                $msg = count($skippedMessages) === 1
+                    ? $skippedMessages[0]
+                    : 'Bills already exist for all eligible room(s) for ' . $month . '/' . $year . '.';
+                throw new DomainException($msg);
             }
 
             return $createdBills;

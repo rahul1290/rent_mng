@@ -281,5 +281,21 @@ class EdgeCasesAndSeederTest extends TestCase
             'transaction_reference' => 'UPI-EDIT-1',
         ])->assertStatus(200);
         $this->assertEquals(3000.0, (float) $editPayRes->json('data.payment.monthly_bill.remaining_balance'));
+
+        // Batch generate for Feb 2026: first generate Room 1 only, then call Generate All without room_ids -> must skip Room 1 and generate Room 2
+        $this->postJson('/api/bills/generate', [
+            'month' => 2,
+            'year' => 2026,
+            'property_id' => $propertyId,
+            'room_ids' => [$room1->json('data.id')],
+        ])->assertStatus(201);
+
+        $batchRest = $this->postJson('/api/bills/generate', [
+            'month' => 2,
+            'year' => 2026,
+            'property_id' => $propertyId,
+        ])->assertStatus(201);
+        $this->assertCount(1, $batchRest->json('data'));
+        $this->assertEquals($room2->json('data.id'), $batchRest->json('data.0.room_id'));
     }
 }

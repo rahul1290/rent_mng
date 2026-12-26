@@ -54,15 +54,18 @@ class _MonthlyBillsScreenState extends ConsumerState<MonthlyBillsScreen> {
   Future<void> _generateAll() async {
     setState(() => _error = null);
     try {
-      await ref.read(apiClientProvider).post('/bills/generate', data: {
+      final res = await ref.read(apiClientProvider).post('/bills/generate', data: {
         'month': _month,
         'year': _year,
         'finalize': true,
         'auto_apply_advance': true,
       });
+      final count = (res is List) ? res.length : 0;
       await _load();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Monthly bills generated!')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Generated $count new monthly bill(s)!')),
+        );
       }
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
