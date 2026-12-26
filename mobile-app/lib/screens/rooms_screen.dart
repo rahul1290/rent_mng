@@ -6,6 +6,8 @@ import '../providers/auth_provider.dart';
 import '../widgets/stat_tile.dart';
 import '../widgets/status_badge.dart';
 
+int? _toInt(dynamic v) => v is int ? v : int.tryParse(v?.toString() ?? '');
+
 class RoomsScreen extends ConsumerStatefulWidget {
   const RoomsScreen({super.key});
 
@@ -17,6 +19,7 @@ class _RoomsScreenState extends ConsumerState<RoomsScreen> {
   List<Map<String, dynamic>> _rooms = [];
   String _search = '';
   bool _loading = true;
+  String? _error;
 
   @override
   void initState() {
@@ -25,7 +28,10 @@ class _RoomsScreenState extends ConsumerState<RoomsScreen> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
       final api = ref.read(apiClientProvider);
       final data = await api.get('/rooms', query: _search.isEmpty ? null : {'search': _search});
@@ -34,8 +40,13 @@ class _RoomsScreenState extends ConsumerState<RoomsScreen> {
         _rooms = (data as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
         _loading = false;
       });
-    } catch (_) {
-      if (mounted) setState(() => _loading = false);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.toString();
+          _loading = false;
+        });
+      }
     }
   }
 
@@ -65,6 +76,11 @@ class _RoomsScreenState extends ConsumerState<RoomsScreen> {
               },
             ),
           ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: Text(_error!, style: const TextStyle(color: AppTheme.pendingRed, fontSize: 12)),
+            ),
           Expanded(
             child: _loading
                 ? const Center(child: CircularProgressIndicator())
@@ -81,33 +97,52 @@ class _RoomsScreenState extends ConsumerState<RoomsScreen> {
                           itemCount: _rooms.length,
                           itemBuilder: (_, i) {
                             final r = _rooms[i];
-                            final tenant = r['active_tenancy']?['tenant'];
+                            final activeTenancy = r['active_tenancy'] is Map ? r['active_tenancy'] as Map : null;
+                            final tenant = activeTenancy?['tenant'] is Map ? activeTenancy!['tenant'] as Map : null;
+                            final roomId = _toInt(r['id']) ?? 0;
                             return Card(
                               margin: const EdgeInsets.only(bottom: 10),
-                              child: ListTile(
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(12),
                                 onTap: () => Navigator.push(
                                   context,
-                                  MaterialPageRoute(builder: (_) => RoomDetailScreen(roomId: r['id'] as int)),
+                                  MaterialPageRoute(builder: (_) => RoomDetailScreen(roomId: roomId)),
                                 ).then((_) => _load()),
-                                title: Text('Room ${r['room_number']}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                                subtitle: Text(
-                                  tenant != null
-                                      ? '${tenant['full_name']} • ${Formatters.currency(r['monthly_rent'])}/mo'
-                                      : 'Vacant • ${Formatters.currency(r['monthly_rent'])}/mo',
-                                ),
-                                trailing: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    StatusBadge(status: (r['status'] ?? 'vacant').toString()),
-                                    IconButton(
-                                      tooltip: 'Edit Room',
-                                      icon: const Icon(Icons.edit_outlined, size: 20),
-                                      onPressed: () => Navigator.push(
-                                        context,
-                                        MaterialPageRoute(builder: (_) => AddRoomScreen(room: r)),
-                                      ).then((_) => _load()),
-                                    ),
-                                  ],
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              'Room ${r['room_number']}',
+                                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                                            ),
+                                            const SizedBox(height: 3),
+                                            Text(
+                                              tenant != null
+                                                  ? '${tenant['full_name']} • ${Formatters.currency(r['monthly_rent'])}/mo'
+                                                  : 'Vacant • ${Formatters.currency(r['monthly_rent'])}/mo',
+                                              style: const TextStyle(fontSize: 13, color: Color(0xFF64748B)),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      StatusBadge(status: (r['status'] ?? 'vacant').toString()),
+                                      const SizedBox(width: 4),
+                                      IconButton(
+                                        tooltip: 'Edit Room',
+                                        icon: const Icon(Icons.edit_outlined, size: 20, color: AppTheme.primaryIndigo),
+                                        onPressed: () => Navigator.push(
+                                          context,
+                                          MaterialPageRoute(builder: (_) => AddRoomScreen(room: r)),
+                                        ).then((_) => _load()),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             );
@@ -138,8 +173,10 @@ class _AddRoomScreenState extends ConsumerState<AddRoomScreen> {
   final _rate = TextEditingController(text: '8');
   final _meterNo = TextEditingController();
   final _initialReading = TextEditingController(text: '0');
+  final _description = TextEditingController();
   List<Map<String, dynamic>> _properties = [];
   int? _propertyId;
+  String _status = 'vacant';
   bool _saving = false;
   String? _error;
 
@@ -150,22 +187,42 @@ class _AddRoomScreenState extends ConsumerState<AddRoomScreen> {
     super.initState();
     final r = widget.room;
     if (r != null) {
+      final meter = r['active_meter'] is Map ? Map<String, dynamic>.from(r['active_meter'] as Map) : null;
       _roomNo.text = r['room_number']?.toString() ?? '';
       _floor.text = r['floor_number']?.toString() ?? '';
       _rent.text = r['monthly_rent']?.toString() ?? '5000';
       _rate.text = r['default_electricity_rate']?.toString() ?? '8';
-      _meterNo.text = r['active_meter']?['meter_number']?.toString() ?? '';
-      _initialReading.text = r['active_meter']?['initial_reading']?.toString() ?? '0';
-      _propertyId = r['property_id'] as int?;
-    }
-    ref.read(apiClientProvider).get('/properties').then((data) {
-      if (!mounted) return;
-      final list = (data as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
-      setState(() {
-        _properties = list;
-        if (_propertyId == null && list.isNotEmpty) _propertyId = list.first['id'] as int;
+      _meterNo.text = meter?['meter_number']?.toString() ?? '';
+      _initialReading.text = meter?['initial_reading']?.toString() ?? '0';
+      _description.text = r['description']?.toString() ?? '';
+      _status = (r['status'] ?? 'vacant').toString();
+      _propertyId = _toInt(r['property_id']);
+    } else {
+      ref.read(apiClientProvider).get('/properties').then((data) {
+        if (!mounted) return;
+        final list = (data as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+        setState(() {
+          _properties = list;
+          if (_propertyId == null && list.isNotEmpty) {
+            _propertyId = _toInt(list.first['id']);
+          }
+        });
+      }).catchError((e) {
+        if (mounted) setState(() => _error = e.toString());
       });
-    });
+    }
+  }
+
+  @override
+  void dispose() {
+    _roomNo.dispose();
+    _floor.dispose();
+    _rent.dispose();
+    _rate.dispose();
+    _meterNo.dispose();
+    _initialReading.dispose();
+    _description.dispose();
+    super.dispose();
   }
 
   Future<void> _save() async {
@@ -177,14 +234,19 @@ class _AddRoomScreenState extends ConsumerState<AddRoomScreen> {
     try {
       final api = ref.read(apiClientProvider);
       if (_isEdit) {
-        await api.put('/rooms/${widget.room!['id']}', data: {
+        final payload = <String, dynamic>{
           'room_number': _roomNo.text.trim(),
           'floor_number': _floor.text.trim().isEmpty ? null : _floor.text.trim(),
           'monthly_rent': double.parse(_rent.text),
           'default_electricity_rate': double.tryParse(_rate.text),
           'meter_number': _meterNo.text.trim().isEmpty ? null : _meterNo.text.trim(),
           'initial_reading': double.tryParse(_initialReading.text),
-        });
+          'description': _description.text.trim().isEmpty ? null : _description.text.trim(),
+        };
+        if (_status != 'occupied') {
+          payload['status'] = _status;
+        }
+        await api.put('/rooms/${widget.room!['id']}', data: payload);
       } else {
         await api.post('/rooms', data: {
           'property_id': _propertyId,
@@ -194,6 +256,7 @@ class _AddRoomScreenState extends ConsumerState<AddRoomScreen> {
           'default_electricity_rate': double.tryParse(_rate.text),
           'meter_number': _meterNo.text.trim().isEmpty ? null : _meterNo.text.trim(),
           'initial_reading': double.tryParse(_initialReading.text) ?? 0,
+          'description': _description.text.trim().isEmpty ? null : _description.text.trim(),
         });
       }
       if (mounted) Navigator.pop(context, true);
@@ -222,7 +285,9 @@ class _AddRoomScreenState extends ConsumerState<AddRoomScreen> {
               DropdownButtonFormField<int>(
                 initialValue: _propertyId,
                 decoration: const InputDecoration(labelText: 'Property'),
-                items: _properties.map((p) => DropdownMenuItem(value: p['id'] as int, child: Text(p['name'].toString()))).toList(),
+                items: _properties
+                    .map((p) => DropdownMenuItem(value: _toInt(p['id']) ?? 0, child: Text(p['name'].toString())))
+                    .toList(),
                 onChanged: (v) => setState(() => _propertyId = v),
               ),
             const SizedBox(height: 12),
@@ -236,14 +301,14 @@ class _AddRoomScreenState extends ConsumerState<AddRoomScreen> {
             const SizedBox(height: 12),
             TextFormField(
               controller: _rent,
-              keyboardType: TextInputType.number,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
               decoration: const InputDecoration(labelText: 'Monthly Rent (₹) *'),
               validator: (v) => (v == null || v.isEmpty) ? 'Required' : null,
             ),
             const SizedBox(height: 12),
             TextFormField(
               controller: _rate,
-              keyboardType: TextInputType.number,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
               decoration: const InputDecoration(labelText: 'Electricity Rate (₹/unit)'),
             ),
             const SizedBox(height: 12),
@@ -251,8 +316,25 @@ class _AddRoomScreenState extends ConsumerState<AddRoomScreen> {
             const SizedBox(height: 12),
             TextFormField(
               controller: _initialReading,
-              keyboardType: TextInputType.number,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
               decoration: const InputDecoration(labelText: 'Initial Meter Reading'),
+            ),
+            if (_isEdit && _status != 'occupied') ...[
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: _status == 'maintenance' ? 'maintenance' : 'vacant',
+                decoration: const InputDecoration(labelText: 'Room Status'),
+                items: const [
+                  DropdownMenuItem(value: 'vacant', child: Text('Vacant')),
+                  DropdownMenuItem(value: 'maintenance', child: Text('Maintenance')),
+                ],
+                onChanged: (v) => setState(() => _status = v ?? _status),
+              ),
+            ],
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _description,
+              decoration: const InputDecoration(labelText: 'Description / Notes'),
             ),
             const SizedBox(height: 20),
             FilledButton(
@@ -278,6 +360,7 @@ class RoomDetailScreen extends ConsumerStatefulWidget {
 class _RoomDetailScreenState extends ConsumerState<RoomDetailScreen> {
   Map<String, dynamic>? _history;
   bool _loading = true;
+  String? _error;
 
   @override
   void initState() {
@@ -286,12 +369,25 @@ class _RoomDetailScreenState extends ConsumerState<RoomDetailScreen> {
   }
 
   Future<void> _load() async {
-    final data = await ref.read(apiClientProvider).get('/rooms/${widget.roomId}/history');
-    if (!mounted) return;
     setState(() {
-      _history = Map<String, dynamic>.from(data as Map);
-      _loading = false;
+      _loading = true;
+      _error = null;
     });
+    try {
+      final data = await ref.read(apiClientProvider).get('/rooms/${widget.roomId}/history');
+      if (!mounted) return;
+      setState(() {
+        _history = Map<String, dynamic>.from(data as Map);
+        _loading = false;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.toString();
+          _loading = false;
+        });
+      }
+    }
   }
 
   @override
@@ -317,7 +413,14 @@ class _RoomDetailScreenState extends ConsumerState<RoomDetailScreen> {
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : ListView(
+          : _error != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(_error!, style: const TextStyle(color: AppTheme.pendingRed)),
+                  ),
+                )
+              : ListView(
               padding: const EdgeInsets.all(16),
               children: [
                 Card(

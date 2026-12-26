@@ -8,12 +8,30 @@ import 'package:rental_manager_app/providers/auth_provider.dart';
 import 'package:rental_manager_app/screens/login_screen.dart';
 import 'package:rental_manager_app/screens/meter_readings_screen.dart';
 import 'package:rental_manager_app/screens/properties_screen.dart';
+import 'package:rental_manager_app/screens/rooms_screen.dart';
 import 'package:rental_manager_app/screens/tenants_screen.dart';
 import 'package:rental_manager_app/widgets/status_badge.dart';
 
 class _FakeApiClient extends ApiClient {
   @override
   Future<dynamic> get(String path, {Map<String, dynamic>? query}) async {
+    if (path == '/rooms') {
+      return [
+        {
+          'id': '1',
+          'property_id': '1',
+          'room_number': '101',
+          'floor_number': '1',
+          'monthly_rent': 5000,
+          'default_electricity_rate': 8,
+          'status': 'vacant',
+          'active_meter': {
+            'meter_number': 'MTR-101',
+            'initial_reading': 100,
+          },
+        }
+      ];
+    }
     if (path == '/properties') {
       return [
         {
@@ -133,6 +151,31 @@ void main() {
     expect(find.text('Properties & Rates'), findsOneWidget);
     expect(find.text('Shanti Niwas'), findsOneWidget);
     expect(find.text('Set Month-wise Electricity Rate'), findsOneWidget);
+  });
+
+  testWidgets('RoomsScreen opens Edit Room page safely even with stringified IDs', (WidgetTester tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          apiClientProvider.overrideWithValue(_FakeApiClient()),
+        ],
+        child: const MaterialApp(home: RoomsScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Room 101'), findsOneWidget);
+    await tester.tap(find.byTooltip('Edit Room'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Edit Room'), findsOneWidget);
+    expect(find.text('101'), findsOneWidget);
+    expect(find.text('MTR-101'), findsOneWidget);
+    await tester.drag(find.byType(ListView), const Offset(0, -500));
+    await tester.pumpAndSettle();
+    expect(find.text('Update Room'), findsOneWidget);
   });
 
   testWidgets('AddTenantScreen pre-fills existing tenant in edit mode', (WidgetTester tester) async {
